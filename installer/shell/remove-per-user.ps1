@@ -1,7 +1,15 @@
 # Uninstalls per-user copies of BornCompress (1.4.1 and older).
 # MajorUpgrade skips products in the other install context, so the per-machine MSI
-# starts this as the user, without waiting, once its own files are committed.
+# starts this as the user once its own files are committed. It has to outlive setup, so it
+# hands over to a hidden copy of itself.
+param([switch]$Detached)
 $ErrorActionPreference = 'Stop'
+
+if (-not $Detached) {
+    $arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Detached"
+    Start-Process powershell.exe -ArgumentList $arguments -WindowStyle Hidden
+    return
+}
 
 $upgradeCode = '{0A8CCC13-4B00-46ED-8608-622CBF4BA0E1}'
 $perUser = '0'

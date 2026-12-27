@@ -26,29 +26,20 @@
     <!-- Always write every file. By default MSI skips unversioned files such as ffmpeg.exe when it thinks the user edited them. -->
     <Property Id="REINSTALLMODE" Value="amus" />
 
-    <!-- Trust the package signer machine-wide (elevated), then register the packaged command for the user. -->
-    <CustomAction Id="TrustShell"
-                  Directory="INSTALLDIR"
-                  ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLDIR]shell\trust-shell.ps1&quot;"
-                  Execute="deferred" Impersonate="no" Return="ignore" />
-    <CustomAction Id="RegisterShell"
-                  Directory="INSTALLDIR"
-                  ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLDIR]shell\register-shell.ps1&quot;"
-                  Execute="deferred" Impersonate="yes" Return="ignore" />
-    <CustomAction Id="UnregisterShell"
-                  Directory="INSTALLDIR"
-                  ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLDIR]shell\unregister-shell.ps1&quot;"
-                  Execute="deferred" Impersonate="yes" Return="ignore" />
-    <CustomAction Id="UntrustShell"
-                  Directory="INSTALLDIR"
-                  ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLDIR]shell\untrust-shell.ps1&quot;"
-                  Execute="deferred" Impersonate="no" Return="ignore" />
+    <!-- WixQuietExec64 runs the scripts without a console window and writes their output to the MSI log.
+         Each deferred action reads its command line from the property with its own name. -->
+    <CustomAction Id="SetTrustShell" Property="TrustShell" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]shell\trust-shell.ps1&quot;" />
+    <CustomAction Id="TrustShell" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="ignore" />
+    <CustomAction Id="SetRegisterShell" Property="RegisterShell" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]shell\register-shell.ps1&quot;" />
+    <CustomAction Id="RegisterShell" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="SetUnregisterShell" Property="UnregisterShell" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]shell\unregister-shell.ps1&quot;" />
+    <CustomAction Id="UnregisterShell" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="yes" Return="ignore" />
+    <CustomAction Id="SetUntrustShell" Property="UntrustShell" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]shell\untrust-shell.ps1&quot;" />
+    <CustomAction Id="UntrustShell" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="deferred" Impersonate="no" Return="ignore" />
 
     <!-- Per-user 1.4.1 and older are invisible to MajorUpgrade here; remove them as the user once this install commits. -->
-    <CustomAction Id="RemovePerUser"
-                  Directory="INSTALLDIR"
-                  ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLDIR]shell\remove-per-user.ps1&quot;"
-                  Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+    <CustomAction Id="SetRemovePerUser" Property="WixQuietExec64CmdLine" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]shell\remove-per-user.ps1&quot;" />
+    <CustomAction Id="RemovePerUser" BinaryKey="WixCA" DllEntry="WixQuietExec64" Execute="immediate" Impersonate="yes" Return="ignore" />
 
     <!-- The updater closes the app before it runs setup, so reopen it. -->
     <CustomAction Id="ReopenApp" FileKey="fil_BornCompress_exe" ExeCommand="--updated" Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
@@ -109,6 +100,11 @@
     </Feature>
 
     <InstallExecuteSequence>
+      <Custom Action="SetTrustShell" After="CostFinalize">1</Custom>
+      <Custom Action="SetRegisterShell" After="SetTrustShell">1</Custom>
+      <Custom Action="SetUnregisterShell" After="SetRegisterShell">1</Custom>
+      <Custom Action="SetUntrustShell" After="SetUnregisterShell">1</Custom>
+      <Custom Action="SetRemovePerUser" After="SetUntrustShell">1</Custom>
       <!-- An upgrade keeps the menu until the new version replaces it. -->
       <Custom Action="UnregisterShell" Before="RemoveFiles">REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
       <Custom Action="UntrustShell" After="UnregisterShell">REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>

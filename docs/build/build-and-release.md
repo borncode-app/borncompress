@@ -69,7 +69,7 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
   `unregister-shell.ps1`, `trust-shell.ps1`, `untrust-shell.ps1`, `remove-per-user.ps1`.
 - Generates `installer\out\Files.wxs` (deterministic IDs, one component per file plus the root
   shell DLL and the `shell\` folder) and compiles `installer\BornCompress.wxs` + `Ui.wxs`.
-- Output: `installer\out\BornCompress-Setup.msi` (**~49.1 MB**, embedded CAB, mszip; **47 files**
+- Output: `installer\out\BornCompress-Setup.msi` (**~49.4 MB**, embedded CAB, mszip; **47 files**
   installed).
 - Per-machine MSI (`InstallScope=perMachine`, `Platform=x64`; Windows shows UAC):
   - installs to `C:\Program Files\BornCompress`
@@ -78,13 +78,16 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
     the installer maintenance page)
   - `HKLM\Software\BornCompress\InstallDir`; `FindAppExe()` checks it before HKCU and falls back to
     `%LOCALAPPDATA%\BornCompress\BornCompress.exe`, then `C:\Program Files\BornCompress\BornCompress.exe`
+  - the PowerShell scripts run through `WixQuietExec64` (`WixUtilExtension`), so no console window opens and
+    their output goes to the MSI log. Starting `powershell.exe` directly flashes a window even with
+    `-WindowStyle Hidden`
   - custom actions after the files are written and any older version is removed:
     - `TrustShell` (deferred, no impersonation/SYSTEM): `certutil -f -addstore TrustedPeople` for
       `BornCompressShell.cer` in the machine TrustedPeople store, then drops certificates of earlier builds
     - `RegisterShell` (deferred, impersonated user): removes an old package, runs
       `Add-AppxPackage -Path <msix> -ExternalLocation "C:\Program Files\BornCompress"`, and removes
       the old HKCU menu-key fallback
-    - `RemovePerUser` (immediate, user, not waited on, after `InstallFinalize`): uninstalls per-user
+    - `RemovePerUser` (immediate, user, after `InstallFinalize`; the script hands over to a hidden copy of itself so setup does not wait): uninstalls per-user
       1.4.1 and older, which `MajorUpgrade` skips, then deletes shortcuts that pointed at that copy
     - uninstall runs `UnregisterShell` (`Remove-AppxPackage`) then `UntrustShell`
       (`certutil -delstore TrustedPeople <thumbprint>`); both are skipped when a newer version is upgrading
@@ -186,7 +189,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 - [ ] `cargo test --workspace --manifest-path native\Cargo.toml` passes
 - [ ] `cargo clippy --workspace --all-targets --manifest-path native\Cargo.toml` is clean
 - [ ] `.\native\package.ps1` succeeds (expect 39 files, ~163.6 MB)
-- [ ] `.\installer\build-msi.ps1` succeeds (~49.1 MB, 47 files installed); elevated install/uninstall is clean; click through install, maintenance and uninstall
+- [ ] `.\installer\build-msi.ps1` succeeds (~49.4 MB, 47 files installed); elevated install/uninstall is clean; click through install, maintenance and uninstall
 - [ ] Smoke test `dist\BornCompress.exe` (empty, pick/drop, trim + apply + compress to ~19MB, Save to remembered across restart, copy path, Done `Show in folder` selects the output in its real folder even when the path has spaces, cancel, close mid-encode, long warning, error details, light/dark, update banner with local feed)
 - [ ] Smoke test `dist\BornCompress-cli.exe` (copy path, encode, `--fast`, `--yes`, `--version`, error codes)
 - [ ] `cargo run --release --manifest-path native\Cargo.toml -p borncompress-bench --bin encode-bench` if encoding changed
@@ -211,7 +214,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 setup failed or permission was refused (failures show from the next update on). The main window shows the
 version at the bottom left. The C runtime is linked into the exes, so a clean Windows without
 `VCRUNTIME140.dll` can start the app. Closing the window while the long-video question is open no longer
-crashes.
+crashes. Setup no longer flashes PowerShell windows.
 `1.5.6` - Updates install over the old version and roll back to it on failure, instead of uninstalling it
 first. Every file is always replaced. Certificates of earlier builds are removed.
 `1.5.5` - Results never exceed 19 MB: anything larger is compressed again. NVENC lands closer to the

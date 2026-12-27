@@ -5,6 +5,12 @@
 
 ---
 
+## 2026-12-27: Setup runs its scripts without console windows (1.5.7)
+
+- **Decision**: The MSI runs its PowerShell scripts through `WixQuietExec64` instead of starting `powershell.exe` directly.
+- **Why**: Each install or update flashed three console windows for about 0.1 s, because the console opens before `-WindowStyle Hidden` applies. Showing the script output in the installer was not needed; it goes to the MSI log.
+- **Impact**: Measured on real installs: three console windows before, none after, for update, clean install and uninstall. `remove-per-user.ps1` restarts itself hidden, because it has to outlive setup. The cleanup of a real per-user 1.4.1 install was not retested. Version 1.5.7.
+
 ## 2026-12-27: Link the C runtime and close the dialog before the window (1.5.7)
 
 - **Decision**: `.cargo/config.toml` sets `+crt-static` for the Windows target, and `package.ps1` rejects an exe that imports `VCRUNTIME140.dll`. `close_guard.rs` closes an open `ContentDialog` before the window.
