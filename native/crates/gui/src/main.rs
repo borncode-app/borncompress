@@ -15,11 +15,12 @@ use std::time::Duration;
 
 use borncompress_core::{
     CancelFlag, CoreError, EncodeJob, EncodeOptions, MAX_WARN_DURATION_SECONDS, RunOutcome,
-    TrimRange, TrimVolume, UPDATE_FAILED_ARG, UPDATED_ARG, UpdateInfo, check_for_update,
-    copy_or_remux, default_output_path, detect_h264_encoder, download_update, env_flag,
-    extract_frame, find_ffmpeg, format_duration, get_video_duration, install_update,
-    load_default_output_dir, load_trim_volume, remember_output_dir, remember_trim_volume,
-    remove_partial_output, same_file_path, should_copy_source,
+    TrimRange, TrimVolume, UPDATE_FAILED_ARG, UPDATE_REPO, UPDATED_ARG, UpdateInfo,
+    check_for_update, copy_or_remux, default_output_path, detect_h264_encoder, download_update,
+    env_flag, extract_frame, fetch_repo_stars, find_ffmpeg, format_count, format_duration,
+    get_video_duration, install_update, load_default_output_dir, load_repo_stars, load_trim_volume,
+    remember_output_dir, remember_repo_stars, remember_trim_volume, remove_partial_output,
+    same_file_path, should_copy_source,
 };
 use windows_pickers::{OpenFilePicker, SaveFilePicker};
 use windows_reactor::*;
@@ -38,6 +39,9 @@ const VIDEO_EXTENSIONS: [&str; 15] = [
     "3gp", "ogv",
 ];
 const PREVIEW_FILTER: &str = "scale=960:540:force_original_aspect_ratio=decrease";
+/// GitHub's mark on a 16 px grid.
+const GITHUB_MARK: &str = "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z";
+const STAR_GLYPH: &str = "\u{E735}";
 const TRIM_TICK: Duration = Duration::from_millis(33);
 const VOLUME_SAVE_DELAY: Duration = Duration::from_millis(400);
 /// Long enough for the confirmation dialog to finish closing.
@@ -231,6 +235,8 @@ enum Message {
     InstallUpdate,
     DismissUpdate,
     DismissUpdated,
+    StarsLoaded(u64),
+    OpenRepo,
     UpdateProgress(u32),
     UpdateDownloaded(Result<PathBuf, String>),
 }
@@ -260,6 +266,7 @@ struct CompressApp {
     update: Option<UpdateState>,
     /// Reopened by a finished update.
     updated: bool,
+    stars: Option<u64>,
     drag_active: bool,
 }
 
@@ -269,6 +276,7 @@ impl Component for CompressApp {
 
     fn create(input: &Startup, context: &ComponentContext<Self>) -> Self {
         let tools = find_ffmpeg();
+        let (stars, stars_fresh) = load_repo_stars();
         let mut app = Self {
             error: match input.update {
                 _ if tools.is_none() => Some(UiError::ffmpeg_missing()),
@@ -296,6 +304,7 @@ impl Component for CompressApp {
             worker: None,
             update: None,
             updated: input.update == Some(UpdateOutcome::Installed),
+            stars,
             drag_active: false,
         };
         if let Some(path) = &input.path {
@@ -303,7 +312,15 @@ impl Component for CompressApp {
             app.open_trim(context);
         }
 
-        // Update check runs once when the app opens, off the UI thread.
+        // GitHub is contacted once when the app opens, off the UI thread.
+        let completion = context.completion();
+        if !stars_fresh {
+            thread::spawn(move || {
+                if let Some(stars) = fetch_repo_stars() {
+                    let _ = completion.complete(Message::StarsLoaded(stars));
+                }
+            });
+        }
         let completion = context.completion();
         let current = APP_VERSION.to_string();
         thread::spawn(move || {
@@ -612,6 +629,20 @@ impl Component for CompressApp {
             }
             Message::DismissUpdate => self.update = None,
             Message::DismissUpdated => self.updated = false,
+            Message::StarsLoaded(stars) => {
+                self.stars = Some(stars);
+                let _ = remember_repo_stars(stars);
+            }
+            Message::OpenRepo => {
+                let url = format!("https://github.com/{UPDATE_REPO}");
+                if let Err(error) = open_with_shell(Path::new(&url)) {
+                    self.error = Some(UiError {
+                        title: "Couldn't open GitHub".to_string(),
+                        message: format!("Go to github.com/{UPDATE_REPO}."),
+                        details: error,
+                    });
+                }
+            }
             Message::InstallUpdate => {
                 if let Some(UpdateState::Available(info)) = &self.update {
                     let info = info.clone();
@@ -665,7 +696,7 @@ impl Component for CompressApp {
                 min_width: Some(if matches!(self.screen, Screen::Trim(_)) {
                     520.0
                 } else {
-                    380.0
+                    400.0
                 }),
                 min_height: Some(if matches!(self.screen, Screen::Trim(_)) {
                     420.0
@@ -730,15 +761,7 @@ impl Component for CompressApp {
             Border::new().grid_row(1).content(root).into(),
         ];
         if !is_trim {
-            rows.push(
-                TextBlock::new()
-                    .text(format!("v{APP_VERSION}"))
-                    .font_size(12.0)
-                    .opacity(0.6)
-                    .margin(Thickness::new(24.0, 0.0, 24.0, 10.0))
-                    .grid_row(2)
-                    .into(),
-            );
+            rows.push(self.footer(context));
         }
         let view: View = Grid::new()
             .rows([GridLength::Auto, GridLength::STAR, GridLength::Auto])
@@ -785,7 +808,7 @@ impl CompressApp {
     fn window_size(&self) -> (f64, f64) {
         let is_trim = matches!(self.screen, Screen::Trim(_));
         let width = if is_trim { 800.0 } else { 460.0 };
-        let base = if is_trim { 640.0 } else { 400.0 };
+        let base = if is_trim { 640.0 } else { 412.0 };
         let main_screen =
             matches!(self.screen, Screen::Idle) || matches!(self.screen, Screen::Done { .. });
         let error_extra = match &self.error {
@@ -988,6 +1011,69 @@ impl CompressApp {
                 });
             }
         });
+    }
+
+    /// Version on the left, the GitHub repository with its star count on the right.
+    fn footer(&self, context: &mut ViewContext<Self>) -> View {
+        let version = TextBlock::new()
+            .text(format!("v{APP_VERSION}"))
+            .font_size(12.0)
+            .opacity(0.6)
+            .vertical_alignment(VerticalAlignment::Center);
+        let mut parts: Vec<View> = vec![
+            PathIcon::new().data(GITHUB_MARK).opacity(0.72).into(),
+            TextBlock::new()
+                .text(UPDATE_REPO)
+                .font_size(12.0)
+                .opacity(0.72)
+                .vertical_alignment(VerticalAlignment::Center)
+                .into(),
+        ];
+        let mut name = format!("{UPDATE_REPO} on GitHub");
+        if let Some(stars) = self.stars {
+            let count = format_count(stars);
+            name = format!(
+                "{name}, {count} {}",
+                if stars == 1 { "star" } else { "stars" }
+            );
+            parts.push(
+                FontIcon::new()
+                    .glyph(STAR_GLYPH)
+                    .font_size(12.0)
+                    .foreground(Color::rgb(0xF5, 0xA6, 0x0B))
+                    .into(),
+            );
+            parts.push(
+                TextBlock::new()
+                    .text(count)
+                    .font_size(12.0)
+                    .font_weight(FontWeight::SEMI_BOLD)
+                    .vertical_alignment(VerticalAlignment::Center)
+                    .into(),
+            );
+        }
+        let repo = Button::new()
+            .content(
+                StackPanel::new()
+                    .orientation(Orientation::Horizontal)
+                    .spacing(6.0)
+                    .children(parts),
+            )
+            .resource_overrides(
+                ResourceOverrides::new().set("ControlCornerRadius", CornerRadius::uniform(14.0)),
+            )
+            .padding(Thickness::xy(10.0, 5.0))
+            .automation_name(name)
+            .horizontal_alignment(HorizontalAlignment::Right)
+            .grid_column(1)
+            .on_click(context.callback(|()| Message::OpenRepo));
+        Grid::new()
+            .columns([GridLength::Auto, GridLength::STAR])
+            .column_spacing(12.0)
+            .margin(Thickness::new(24.0, 0.0, 24.0, 12.0))
+            .grid_row(2)
+            .children((version, repo))
+            .into()
     }
 
     fn update_banner(&self, context: &mut ViewContext<Self>) -> Option<View> {

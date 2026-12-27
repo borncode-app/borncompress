@@ -5,6 +5,11 @@
 
 ---
 
+## 2026-12-27: GitHub link with the live star count (1.5.8)
+
+- **Decision**: Every screen except Trim shows a rounded GitHub button at the bottom right with the repository name and its star count. The count is cached in `settings.json` and refreshed at most every 6 hours. 1.5.7 was never published; its changes ship in 1.5.8.
+- **Why**: GitHub allows 60 anonymous requests an hour per IP address, shared with the update check. Asking for the count on every launch would use up twice as many, and people on a shared connection could miss updates.
+- **Impact**: The count can be up to 6 hours old, and is hidden until the first successful request. Version 1.5.8.
 ## 2026-12-27: Setup runs its scripts without console windows (1.5.7)
 
 - **Decision**: The MSI runs its PowerShell scripts through `WixQuietExec64` instead of starting `powershell.exe` directly.

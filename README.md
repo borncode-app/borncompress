@@ -112,7 +112,7 @@ Trimming solves the first two.
 
 ### Updates
 
-The app checks GitHub for a new version when it opens, and only then.
+The app checks GitHub for a new version, and at times for the star count, when it opens and only then.
 
 | Update available | Downloading | Updated |
 | :---: | :---: | :---: |
@@ -182,7 +182,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
    wrong or unrecorded version.
 2. Set the version in `native/Cargo.toml` and record it in the
    [release notes](docs/build/build-and-release.md#versioning) and `decisions.md`.
-3. Push a matching tag, such as `v1.5.7`.
+3. Push a matching tag, such as `v1.5.8`.
 
 The [release workflow](.github/workflows/release.yml) tests, builds and publishes the installer with
 the `latest.json` file that the app's update check reads.

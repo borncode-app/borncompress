@@ -53,7 +53,7 @@ which prefills the file and opens the Trim screen. Auto-update runs once when th
 
 **Triggered by:** `BornCompress-cli.exe <path> [--fast] [--yes]`.
 
-1. `--help` prints usage (exit 1 without a path); `--version` prints `BornCompress 1.5.7`.
+1. `--help` prints usage (exit 1 without a path); `--version` prints `BornCompress 1.5.8`.
 2. Find FFmpeg; missing → `FFmpeg not found`, exit 1.
 3. Default output `{stem}_compressed_19mb.mp4` next to the input.
 4. Full-length file ≤ 19 MB and copy/remux succeeds → `OK (copied, no re-encode): …`, exit 0.
@@ -86,7 +86,7 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
 
 - Triggered once in `CompressApp::create`; never polled periodically and not run by the CLI.
 - Request: `GET https://api.github.com/repos/borncode-app/discord-video-compressor/releases/latest`
-  with `User-Agent: BornCompress/1.5.7`, then the release asset `latest.json`.
+  with `User-Agent: BornCompress/1.5.8`, then the release asset `latest.json`.
 - If the manifest `version` is newer than `CARGO_PKG_VERSION`: banner `Version X.Y.Z is available`
   with `Install update` and `Later`.
 - `Install update` downloads `msi_url` via WinHTTP to `%TEMP%\BornCompressUpdate\BornCompress-Setup.msi`,
@@ -102,6 +102,8 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
 - In both cases the app raises its window once, without taking the focus: Windows leaves a window opened by a
   background process behind the current one.
 - Offline, rate-limited, draft/prerelease, or no manifest: silently ignored.
+- The star count of the GitHub link uses `GET https://api.github.com/repos/borncode-app/discord-video-compressor`,
+  at most every 6 hours. GitHub allows 60 anonymous requests an hour per IP address, shared with the update check.
 - `BORNCOMPRESS_UPDATE_FEED` overrides the release API URL for QA/testing.
 
 ## File Selection

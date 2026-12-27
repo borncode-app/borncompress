@@ -40,6 +40,28 @@ pub fn github_latest_release_url() -> String {
     format!("https://api.github.com/repos/{UPDATE_REPO}/releases/latest")
 }
 
+/// Star count of the app's repository, or `None` when GitHub can't be reached.
+pub fn fetch_repo_stars() -> Option<u64> {
+    fetch_repo_stars_from_url(&format!("https://api.github.com/repos/{UPDATE_REPO}"))
+}
+
+fn fetch_repo_stars_from_url(url: &str) -> Option<u64> {
+    let body = http_get_string(url, 512 * 1024).ok()?;
+    let value: Value = serde_json::from_str(&body).ok()?;
+    value.get("stargazers_count")?.as_u64()
+}
+
+/// Writes a count the way GitHub does: `33`, `1.2k`, `15k`.
+pub fn format_count(count: u64) -> String {
+    match count {
+        0..1_000 => count.to_string(),
+        1_000..10_000 if count % 1_000 >= 100 => {
+            format!("{}.{}k", count / 1_000, count % 1_000 / 100)
+        }
+        _ => format!("{}k", count / 1_000),
+    }
+}
+
 /// Checks the newest GitHub release once; returns `Some` only when it is newer.
 pub fn check_for_update(current_version: &str) -> Option<UpdateInfo> {
     let feed =
@@ -566,6 +588,33 @@ mod tests {
             }
         });
         (stop, handle)
+    }
+
+    #[test]
+    fn reads_and_formats_repo_stars() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let (stop, _handle) = spawn_server(
+            listener,
+            vec![
+                ("/repo", br#"{"stargazers_count":33}"#.to_vec()),
+                ("/other", b"{}".to_vec()),
+            ],
+        );
+        assert_eq!(fetch_repo_stars_from_url(&format!("{base}/repo")), Some(33));
+        assert_eq!(fetch_repo_stars_from_url(&format!("{base}/other")), None);
+        assert_eq!(fetch_repo_stars_from_url(&format!("{base}/missing")), None);
+        stop.store(true, Ordering::SeqCst);
+
+        for (count, text) in [
+            (0, "0"),
+            (999, "999"),
+            (1_000, "1k"),
+            (1_250, "1.2k"),
+            (15_300, "15k"),
+        ] {
+            assert_eq!(format_count(count), text);
+        }
     }
 
     #[test]

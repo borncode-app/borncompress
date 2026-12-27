@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 pub mod update;
 
 pub use update::{
-    INSTALL_UPDATE_ARG, UPDATE_FAILED_ARG, UPDATED_ARG, UpdateInfo, check_for_update,
-    download_update, install_and_report, install_update,
+    INSTALL_UPDATE_ARG, UPDATE_FAILED_ARG, UPDATE_REPO, UPDATED_ARG, UpdateInfo, check_for_update,
+    download_update, fetch_repo_stars, format_count, install_and_report, install_update,
 };
 
 /// Hard output limit: 19 MB, under Discord's 20 MB free upload limit.
@@ -376,6 +376,43 @@ pub fn load_trim_volume() -> TrimVolume {
 /// Remembers the Trim preview volume for later GUI runs (best effort).
 pub fn remember_trim_volume(volume: TrimVolume) -> Result<(), CoreError> {
     settings_file().map_or(Ok(()), |path| write_trim_volume(&path, volume))
+}
+
+/// How long a star count is reused. GitHub allows 60 anonymous requests an hour per address, and
+/// the update check needs them too.
+const STARS_MAX_AGE_SECONDS: u64 = 6 * 60 * 60;
+
+fn read_repo_stars(settings: &Path, now: u64) -> (Option<u64>, bool) {
+    let values = read_settings(settings);
+    let number = |key: &str| values.get(key).and_then(serde_json::Value::as_u64);
+    let stars = number("github_stars");
+    let fresh = number("github_stars_checked")
+        .and_then(|checked| now.checked_sub(checked))
+        .is_some_and(|age| age < STARS_MAX_AGE_SECONDS);
+    (stars, stars.is_some() && fresh)
+}
+
+fn write_repo_stars(settings: &Path, stars: u64, now: u64) -> Result<(), CoreError> {
+    update_settings(settings, |values| {
+        values.insert("github_stars".to_string(), stars.into());
+        values.insert("github_stars_checked".to_string(), now.into());
+    })
+}
+
+fn unix_time() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs())
+}
+
+/// Star count from an earlier run, and whether it is recent enough to use without asking GitHub.
+pub fn load_repo_stars() -> (Option<u64>, bool) {
+    settings_file().map_or((None, false), |path| read_repo_stars(&path, unix_time()))
+}
+
+/// Remembers the star count for later GUI runs (best effort).
+pub fn remember_repo_stars(stars: u64) -> Result<(), CoreError> {
+    settings_file().map_or(Ok(()), |path| write_repo_stars(&path, stars, unix_time()))
 }
 
 /// Folder last chosen in the GUI Save dialog; ignored when it no longer exists.
@@ -1344,6 +1381,21 @@ mod tests {
         fs::write(&settings, b"not json").unwrap();
         write_trim_volume(&settings, quiet).unwrap();
         assert_eq!(read_trim_volume(&settings), quiet);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn repo_stars_are_reused_for_six_hours() {
+        let dir = std::env::temp_dir().join(format!("borncompress-stars-{}", std::process::id()));
+        let settings = dir.join("settings.json");
+        assert_eq!(read_repo_stars(&settings, 100), (None, false));
+        write_repo_stars(&settings, 33, 1_000).unwrap();
+        assert_eq!(read_repo_stars(&settings, 1_000), (Some(33), true));
+        let limit = 1_000 + STARS_MAX_AGE_SECONDS;
+        assert_eq!(read_repo_stars(&settings, limit - 1), (Some(33), true));
+        assert_eq!(read_repo_stars(&settings, limit), (Some(33), false));
+        // A clock set back must not keep an old count forever.
+        assert_eq!(read_repo_stars(&settings, 500), (Some(33), false));
         let _ = fs::remove_dir_all(&dir);
     }
 

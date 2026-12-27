@@ -8,7 +8,7 @@
 ## Context Snapshot
 
 - All user-facing strings are English (see `.claude/rules/ui-language.md`)
-- Brand name: **BornCompress**; window title: **BornCompress**; version 1.5.7
+- Brand name: **BornCompress**; window title: **BornCompress**; version 1.5.8
 - Output files use `{name}_compressed_19mb.mp4`
 - Copy is deliberately minimal: no helper paragraphs, no status prefixes, no success dialogs,
   no explanation of internal copy/remux behavior
@@ -18,7 +18,9 @@
 | String | Where | Context |
 | --- | --- | --- |
 | `BornCompress` | `window_frame` | Window title |
-| `v{version}` | Bottom left, except Trim | e.g. `v1.5.7` |
+| `v{version}` | Bottom left, except Trim | e.g. `v1.5.8` |
+| `borncode-app/discord-video-compressor` + star count | Bottom right, except Trim | Opens the repository; count as `33` or `1.2k`, hidden until known. Automation name `{repo} on GitHub, {count} stars` |
+| `Couldn't open GitHub` / `Go to github.com/{repo}.` | Error InfoBar | The browser could not be opened |
 | `Drop a video here` | Empty state | Drop affordance (drop works anywhere in the window) |
 | `Choose video` | Empty state button | Opens the video picker |
 | `Video` | Selected state label | Source row |
