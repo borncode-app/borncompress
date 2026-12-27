@@ -301,6 +301,29 @@ fn write_default_output_dir(settings: &Path, dir: &Path) -> Result<(), CoreError
     })
 }
 
+fn read_save_beside_video(settings: &Path) -> bool {
+    read_settings(settings)
+        .get("save_beside_video")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+}
+
+fn write_save_beside_video(settings: &Path, enabled: bool) -> Result<(), CoreError> {
+    update_settings(settings, |values| {
+        values.insert("save_beside_video".to_string(), enabled.into());
+    })
+}
+
+/// Whether outputs go next to their source instead of the remembered Save-to folder.
+pub fn load_save_beside_video() -> bool {
+    settings_file().is_some_and(|path| read_save_beside_video(&path))
+}
+
+/// Remembers that choice for later GUI runs (best effort). The remembered folder is kept.
+pub fn remember_save_beside_video(enabled: bool) -> Result<(), CoreError> {
+    settings_file().map_or(Ok(()), |path| write_save_beside_video(&path, enabled))
+}
+
 /// Playback volume of the Trim preview. It never changes the compressed file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TrimVolume {
@@ -1381,6 +1404,21 @@ mod tests {
         fs::write(&settings, b"not json").unwrap();
         write_trim_volume(&settings, quiet).unwrap();
         assert_eq!(read_trim_volume(&settings), quiet);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn saving_beside_the_video_keeps_the_remembered_folder() {
+        let dir = temp_dir("settings-beside");
+        let settings = dir.join("settings.json");
+        assert!(!read_save_beside_video(&settings));
+        write_default_output_dir(&settings, &dir).unwrap();
+        write_save_beside_video(&settings, true).unwrap();
+        assert!(read_save_beside_video(&settings));
+        assert_eq!(read_default_output_dir(&settings), Some(dir.clone()));
+        write_save_beside_video(&settings, false).unwrap();
+        assert!(!read_save_beside_video(&settings));
+        assert_eq!(read_default_output_dir(&settings), Some(dir.clone()));
         let _ = fs::remove_dir_all(&dir);
     }
 

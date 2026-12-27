@@ -43,9 +43,9 @@ which prefills the file and opens the Trim screen. Auto-update runs once when th
 7. `Compress to ~19MB` probes, builds the plan (with `-ss`/`-t` when trimmed), copies/remuxes untrimmed files up to 19 MB, or starts FFmpeg.
 8. Over 5 minutes of the **selected clip**: `ContentDialog` asks first; `Cancel` returns to the form.
 9. Working: indeterminate → percentage + bar, `Cancel` / `Cancelling…`.
-10. Done: filename, size, `Open video` (ShellExecuteW), `Show in folder` (`explorer.exe /select,"<path>"`), `Compress another`.
+10. Done: filename, size, `Copy` (`CF_HDROP` file list, so Ctrl+V in Discord attaches the video), `Open video` (ShellExecuteW), `Show in folder` (`explorer.exe /select,"<path>"`), `Compress another`.
 11. Errors show an `InfoBar` + collapsed `Details`.
-12. Picking a path in the Save dialog remembers its folder in `%APPDATA%\BornCompress\settings.json`; later inputs and launches default there while the folder exists (a missing folder falls back next to the source).
+12. Picking a path in the Save dialog remembers its folder in `%APPDATA%\BornCompress\settings.json`; later inputs and launches default there while the folder exists (a missing folder falls back next to the source). `Same folder as the video` (`save_beside_video`) saves next to each source instead and disables `Change`; the remembered folder is kept and used again when it is unchecked. Changing the checkbox resets the output name to the default.
 
 **Key files:** `native/crates/gui/src/main.rs`, `native/crates/core/src/lib.rs`
 
@@ -53,7 +53,7 @@ which prefills the file and opens the Trim screen. Auto-update runs once when th
 
 **Triggered by:** `BornCompress-cli.exe <path> [--fast] [--yes]`.
 
-1. `--help` prints usage (exit 1 without a path); `--version` prints `BornCompress 1.5.8`.
+1. `--help` prints usage (exit 1 without a path); `--version` prints `BornCompress 1.5.9`.
 2. Find FFmpeg; missing → `FFmpeg not found`, exit 1.
 3. Default output `{stem}_compressed_19mb.mp4` next to the input.
 4. Full-length file ≤ 19 MB and copy/remux succeeds → `OK (copied, no re-encode): …`, exit 0.
@@ -86,7 +86,7 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
 
 - Triggered once in `CompressApp::create`; never polled periodically and not run by the CLI.
 - Request: `GET https://api.github.com/repos/borncode-app/discord-video-compressor/releases/latest`
-  with `User-Agent: BornCompress/1.5.8`, then the release asset `latest.json`.
+  with `User-Agent: BornCompress/1.5.9`, then the release asset `latest.json`.
 - If the manifest `version` is newer than `CARGO_PKG_VERSION`: banner `Version X.Y.Z is available`
   with `Install update` and `Later`.
 - `Install update` downloads `msi_url` via WinHTTP to `%TEMP%\BornCompressUpdate\BornCompress-Setup.msi`,

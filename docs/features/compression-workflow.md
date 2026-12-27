@@ -124,7 +124,7 @@ clip duration.
 
 ### Step 7: Result
 
-- GUI: Done state shows filename, size (e.g. `4.82 MB`), `Open video`, `Show in folder` (Explorer `/select,"<path>"` via raw argument),
+- GUI: Done state shows filename, size (e.g. `4.82 MB`), `Copy` (file to the clipboard), `Open video`, `Show in folder` (Explorer `/select,"<path>"` via raw argument),
   `Compress another`.
 - CLI: `OK: {path} ({size_mb:.2} MB)` or `OK (copied, no re-encode): …`.
 

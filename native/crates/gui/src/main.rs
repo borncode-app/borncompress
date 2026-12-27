@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod clipboard;
 mod close_guard;
 mod player;
 mod trim;
@@ -18,9 +19,10 @@ use borncompress_core::{
     TrimRange, TrimVolume, UPDATE_FAILED_ARG, UPDATE_REPO, UPDATED_ARG, UpdateInfo,
     check_for_update, copy_or_remux, default_output_path, detect_h264_encoder, download_update,
     env_flag, extract_frame, fetch_repo_stars, find_ffmpeg, format_count, format_duration,
-    get_video_duration, install_update, load_default_output_dir, load_repo_stars, load_trim_volume,
-    remember_output_dir, remember_repo_stars, remember_trim_volume, remove_partial_output,
-    same_file_path, should_copy_source,
+    get_video_duration, install_update, load_default_output_dir, load_repo_stars,
+    load_save_beside_video, load_trim_volume, remember_output_dir, remember_repo_stars,
+    remember_save_beside_video, remember_trim_volume, remove_partial_output, same_file_path,
+    should_copy_source,
 };
 use windows_pickers::{OpenFilePicker, SaveFilePicker};
 use windows_reactor::*;
@@ -46,6 +48,8 @@ const TRIM_TICK: Duration = Duration::from_millis(33);
 const VOLUME_SAVE_DELAY: Duration = Duration::from_millis(400);
 /// Long enough for the confirmation dialog to finish closing.
 const DIALOG_CLOSE_DELAY: Duration = Duration::from_millis(400);
+/// How long the Copy button confirms the copy.
+const COPIED_DELAY: Duration = Duration::from_secs(2);
 /// The window has to be on screen before it can be raised.
 const RAISE_DELAY: Duration = Duration::from_millis(300);
 
@@ -181,6 +185,7 @@ enum Message {
     OutputPicked(Result<Option<PathBuf>, String>),
     Dropped(Option<PathBuf>),
     DragActive(bool),
+    BesideVideoChanged(bool),
     FastChanged(bool),
     Compress,
     Cancel,
@@ -192,6 +197,9 @@ enum Message {
     Worker(WorkerEvent),
     OpenVideo,
     ShowInFolder,
+    CopyVideo,
+    VideoCopied(Result<(), String>),
+    CopiedShown,
     CompressAnother,
     DismissError,
     // Trim
@@ -251,6 +259,10 @@ struct CompressApp {
     trim_session: u64,
     fast_mode: bool,
     default_output_dir: Option<PathBuf>,
+    /// Save next to the source; the remembered folder waits until this is off.
+    beside_video: bool,
+    /// Set while the Copy button confirms the copy.
+    copied: Option<ComponentTimer>,
     volume: TrimVolume,
     /// Set while a volume change waits to be saved.
     volume_save: Option<ComponentTimer>,
@@ -292,6 +304,8 @@ impl Component for CompressApp {
             trim_session: 0,
             fast_mode: input.fast,
             default_output_dir: load_default_output_dir(),
+            beside_video: load_save_beside_video(),
+            copied: None,
             volume: load_trim_volume(),
             volume_save: None,
             screen: Screen::Idle,
@@ -403,6 +417,14 @@ impl Component for CompressApp {
             }
             Message::Dropped(_) => self.drag_active = false,
             Message::DragActive(active) => self.drag_active = active,
+            Message::BesideVideoChanged(checked) => {
+                // The checkbox also reports the value set by the view.
+                if checked != self.beside_video {
+                    self.beside_video = checked;
+                    let _ = remember_save_beside_video(checked);
+                    self.output = self.input.as_deref().map(|input| self.output_for(input));
+                }
+            }
             Message::FastChanged(checked) => self.fast_mode = checked,
             Message::Compress => {
                 if matches!(self.screen, Screen::Idle) {
@@ -486,7 +508,29 @@ impl Component for CompressApp {
                     });
                 }
             }
+            Message::CopyVideo => {
+                if let Screen::Done { output, .. } = &self.screen {
+                    let output = output.clone();
+                    let _ = context.run_window(move |window| {
+                        Message::VideoCopied(clipboard::copy_file(window.as_raw(), &output))
+                    });
+                }
+            }
+            Message::VideoCopied(Ok(())) => {
+                self.error = None;
+                self.copied = Some(context.set_timeout(COPIED_DELAY, Message::CopiedShown));
+            }
+            Message::VideoCopied(Err(error)) => {
+                self.copied = None;
+                self.error = Some(UiError {
+                    title: "Couldn't copy the video".to_string(),
+                    message: "Use Show in folder instead.".to_string(),
+                    details: error,
+                });
+            }
+            Message::CopiedShown => self.copied = None,
             Message::CompressAnother => {
+                self.copied = None;
                 self.input = None;
                 self.input_size = None;
                 self.output = None;
@@ -835,18 +879,26 @@ impl CompressApp {
         } else {
             0.0
         };
+        // The checkbox under Save to.
+        let video_extra = if self.input.is_some() && matches!(self.screen, Screen::Idle) {
+            40.0
+        } else {
+            0.0
+        };
         (
             width,
-            base + error_extra + update_extra + updated_extra + trim_extra,
+            base + error_extra + update_extra + updated_extra + trim_extra + video_extra,
         )
+    }
+
+    fn output_for(&self, input: &Path) -> PathBuf {
+        let remembered = self.default_output_dir.as_deref();
+        default_output_path(input, remembered.filter(|_| !self.beside_video))
     }
 
     fn set_input(&mut self, path: PathBuf) {
         self.input_size = fs::metadata(&path).ok().map(|meta| meta.len());
-        self.output = Some(default_output_path(
-            &path,
-            self.default_output_dir.as_deref(),
-        ));
+        self.output = Some(self.output_for(&path));
         self.input = Some(path);
         self.trim = None;
         self.error = None;
@@ -1202,7 +1254,7 @@ impl CompressApp {
                     "Change",
                     "Change video",
                     Some(input.display().to_string()),
-                    context.callback(|()| Message::ChooseVideo),
+                    Some(context.callback(|()| Message::ChooseVideo)),
                 ));
                 let output = self.output.clone().unwrap_or_default();
                 let output_title = file_name(&output);
@@ -1210,15 +1262,27 @@ impl CompressApp {
                     .parent()
                     .map(|parent| parent.display().to_string())
                     .unwrap_or_default();
-                items.push(file_row(
+                let save_row = file_row(
                     "Save to",
                     output_title,
                     output_subtitle,
                     "Change",
                     "Change save location",
                     Some(output.display().to_string()),
-                    context.callback(|()| Message::ChooseOutput),
-                ));
+                    (!self.beside_video).then(|| context.callback(|()| Message::ChooseOutput)),
+                );
+                let beside_video = CheckBox::new()
+                    .content("Same folder as the video")
+                    .is_checked(self.beside_video)
+                    .on_is_checked_changed(context.callback(|checked: Option<bool>| {
+                        Message::BesideVideoChanged(checked.unwrap_or(false))
+                    }));
+                items.push(
+                    StackPanel::new()
+                        .spacing(4.0)
+                        .children((save_row, beside_video))
+                        .into(),
+                );
                 let (trim_title, trim_subtitle) = match self.trim {
                     Some(range) => (
                         format!(
@@ -1237,7 +1301,7 @@ impl CompressApp {
                     "Trim",
                     "Trim video",
                     None,
-                    context.callback(|()| Message::OpenTrim),
+                    Some(context.callback(|()| Message::OpenTrim)),
                 ));
                 items.push(
                     CheckBox::new()
@@ -1345,6 +1409,15 @@ impl CompressApp {
             .children((
                 Button::new()
                     .style(ButtonStyle::Accent)
+                    .content(if self.copied.is_some() {
+                        "Copied"
+                    } else {
+                        "Copy"
+                    })
+                    .min_width(80.0)
+                    .horizontal_content_alignment(HorizontalAlignment::Center)
+                    .on_click(context.callback(|()| Message::CopyVideo)),
+                Button::new()
                     .content("Open video")
                     .on_click(context.callback(|()| Message::OpenVideo)),
                 Button::new()
@@ -1393,6 +1466,7 @@ fn error_view(error: &UiError, context: &mut ViewContext<CompressApp>) -> View {
         .into()
 }
 
+/// Without `on_click` the row is dimmed and its button disabled.
 fn file_row(
     label: &str,
     title: String,
@@ -1400,7 +1474,7 @@ fn file_row(
     button_text: &str,
     automation_name: &str,
     tooltip: Option<String>,
-    on_click: Callback<()>,
+    on_click: Option<Callback<()>>,
 ) -> View {
     let label_view = TextBlock::new().text(label).font_size(12.0).opacity(0.72);
     let mut title_view: View = TextBlock::new()
@@ -1419,23 +1493,24 @@ fn file_row(
         title_view = title_view.tooltip(tooltip.clone());
         subtitle_view = subtitle_view.tooltip(tooltip);
     }
-    let text_block = StackPanel::new().spacing(2.0).grid_column(0).children((
-        label_view,
-        title_view,
-        subtitle_view,
-    ));
+    let text_block = StackPanel::new()
+        .spacing(2.0)
+        .grid_column(0)
+        .opacity(if on_click.is_some() { 1.0 } else { 0.6 })
+        .children((label_view, title_view, subtitle_view));
+    let mut button = Button::new()
+        .content(button_text)
+        .automation_name(automation_name)
+        .grid_column(1)
+        .vertical_alignment(VerticalAlignment::Center)
+        .is_enabled(on_click.is_some());
+    if let Some(on_click) = on_click {
+        button = button.on_click(on_click);
+    }
     Grid::new()
         .columns([GridLength::STAR, GridLength::Auto])
         .column_spacing(12.0)
-        .children((
-            text_block,
-            Button::new()
-                .content(button_text)
-                .automation_name(automation_name)
-                .grid_column(1)
-                .vertical_alignment(VerticalAlignment::Center)
-                .on_click(on_click),
-        ))
+        .children((text_block, button))
         .into()
 }
 

@@ -1,6 +1,6 @@
 # BornCompress — Design System
 
-This document records the UI design of **BornCompress** (v1.5.8), a native Windows 11 WinUI 3 app.
+This document records the UI design of **BornCompress** (v1.5.9), a native Windows 11 WinUI 3 app.
 The brand kit in `assets/brand/` supplies the logo, icons and banner; this file covers how the brand
 is applied inside the app and installer.
 
@@ -79,14 +79,14 @@ The BornCompress wordmark stays inside the brand PNG/SVG assets.
   error InfoBar (+96, or +148 with `Details`), an update banner (+88 / +108 while downloading), the updated InfoBar (+66) and an applied trim (+20);
   resizable, minimum `400 × 300`.
 - **Title bar**: BornCompress icon and name in every state.
-- **Version**: `v1.5.8` at the bottom left, 12 px, 60% opacity, in every state except Trim.
+- **Version**: `v1.5.9` at the bottom left, 12 px, 60% opacity, in every state except Trim.
 - **GitHub link**: rounded button at the bottom right, on the same row: GitHub mark, repository name (12 px,
   72% opacity), amber star (`#F5A60B`) and semibold count. The count comes from GitHub and is hidden until known.
 - **Root**: 24 px side padding, 20 px top padding, 12 px bottom padding (20 px in Trim), wrapped in a vertical `ScrollViewer`
   (`Auto` scrollbar, horizontal disabled) for large text/DPI safety.
 - **Empty**: centered with 44 px top margin: `Drop a video here` (18 px semibold) and Accent
   `Choose video`. No card. Dropping a file anywhere on the window selects it.
-- **Selected (idle)**: rows for `Video`, `Save to`, `Trim` (`Full video` or `0:02.0 to 0:06.0` +
+- **Selected (idle)**: rows for `Video`, `Save to` with the checkbox `Same folder as the video` under it (checked: the row dims to 60% and `Change` is disabled), `Trim` (`Full video` or `0:02.0 to 0:06.0` +
   `4.0 s`, button `Trim`), checkbox `Fast mode (720p, 30 fps)`, full-width Accent
   `Compress to ~19MB`. Each row has a semibold title, secondary size/folder line, right-aligned
   `Change` / `Trim` button with distinct automation names.
@@ -98,7 +98,7 @@ The BornCompress wordmark stays inside the brand PNG/SVG assets.
   it opens. Videos Windows can't play show FFmpeg still frames with Play, Mute and volume disabled.
 - **Working**: `Compressing` (20 px semibold), output file name, percent (32 px semibold),
   `ProgressBar` (indeterminate until the first timestamp), right-aligned `Cancel` / `Cancelling…`.
-- **Done**: output file name, size (34 px semibold), `Open video` (Accent) + `Show in folder`,
+- **Done**: output file name, size (34 px semibold), `Copy` (Accent, reads `Copied` for 2 s) + `Open video` + `Show in folder`,
   and `Compress another` (Subtle).
 - **Long-video confirmation**: `ContentDialog` over the selected state:
   `Compress a {duration} video?` / `Output may look softer.` / `Compress` + `Cancel` (default

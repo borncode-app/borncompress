@@ -8,7 +8,7 @@
 ## Context Snapshot
 
 - All user-facing strings are English (see `.claude/rules/ui-language.md`)
-- Brand name: **BornCompress**; window title: **BornCompress**; version 1.5.8
+- Brand name: **BornCompress**; window title: **BornCompress**; version 1.5.9
 - Output files use `{name}_compressed_19mb.mp4`
 - Copy is deliberately minimal: no helper paragraphs, no status prefixes, no success dialogs,
   no explanation of internal copy/remux behavior
@@ -18,13 +18,14 @@
 | String | Where | Context |
 | --- | --- | --- |
 | `BornCompress` | `window_frame` | Window title |
-| `v{version}` | Bottom left, except Trim | e.g. `v1.5.8` |
+| `v{version}` | Bottom left, except Trim | e.g. `v1.5.9` |
 | `borncode-app/discord-video-compressor` + star count | Bottom right, except Trim | Opens the repository; count as `33` or `1.2k`, hidden until known. Automation name `{repo} on GitHub, {count} stars` |
 | `Couldn't open GitHub` / `Go to github.com/{repo}.` | Error InfoBar | The browser could not be opened |
 | `Drop a video here` | Empty state | Drop affordance (drop works anywhere in the window) |
 | `Choose video` | Empty state button | Opens the video picker |
 | `Video` | Selected state label | Source row |
 | `Save to` | Selected state label | Output row (`{name}_compressed_19mb.mp4` next to the source or in the remembered Save-to folder); picking a folder remembers it |
+| `Same folder as the video` | Checkbox under `Save to` | Saves next to the source and disables `Change save location`; remembered |
 | `Trim` | Selected state label + button | Trim row; button opens the trim screen |
 | `Full video` | Trim row title | No trim applied |
 | `{start} to {end}` | Trim row title | e.g. `0:02.0 to 0:06.0` |
@@ -37,6 +38,7 @@
 | `{percent}%` | Working state | Hidden until first FFmpeg timestamp |
 | `Cancel` / `Cancelling…` | Working button | Cancels FFmpeg; disabled while cancelling |
 | `{size:.2} MB` | Done state | Result size |
+| `Copy` / `Copied` | Done button | Puts the output file on the clipboard; `Copied` for 2 s |
 | `Open video` | Done button | Shell-open output |
 | `Show in folder` | Done button | Explorer `/select,"<path>"` on output (works when the path has spaces) |
 | `Compress another` | Done button | Clears selection and returns to empty state |
@@ -91,6 +93,7 @@
 | `Compression failed` | `Try another video, or check Details.` |
 | `Couldn't start compression` | `Reinstall BornCompress if this keeps happening.` |
 | `Couldn't open the video` | `Use Show in folder instead.` |
+| `Couldn't copy the video` | `Use Show in folder instead.` |
 | `Couldn't open the folder` | `Open Explorer and find the file there.` |
 
 Other UI text: `Details` (Expander header), `Close` (InfoBar close).

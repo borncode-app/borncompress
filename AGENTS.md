@@ -13,7 +13,7 @@
 | Name | BornCompress |
 | Type | Desktop utility (Windows 10/11, WinUI 3) |
 | Stack | Rust 1.95+, windows-reactor 0.101 (WinUI 3), windows-pickers, windows-sys (Shell + WinHTTP), FFmpeg, WiX 3.11 MSI, C++ shell extension |
-| Version | 1.5.8 |
+| Version | 1.5.9 |
 | License | MIT |
 
 ---
@@ -66,7 +66,7 @@ discord-video-compressor/
 │   │   └── ui-strings.md        # English UI string reference
 │   └── demo/                    # README screenshots
 ├── native/
-│   ├── Cargo.toml               # Workspace (version 1.5.8): core, gui, cli, bench
+│   ├── Cargo.toml               # Workspace (version 1.5.9): core, gui, cli, bench
 │   ├── package.ps1              # cargo build + stage lean dist/
 │   └── crates/
 │       ├── core/                # Compression logic, FFmpeg runner, trim, update, WinHTTP
@@ -114,7 +114,7 @@ cargo run --release --manifest-path native\Cargo.toml -p borncompress-bench --bi
 3. **Core owns the rules** - bitrate, trim args, command building, copy threshold, long-video threshold, progress/duration parsing, frame extraction, update logic and cleanup live in `crates/core`; GUI and CLI call them.
 4. **Output never exceeds 19 MB** - Discord's free limit is 20 MB (raised from 10 MB in August 2026). Encode through `EncodeJob::run`, which re-encodes anything over `MAX_OUTPUT_BYTES`; keep the constants in `crates/core`, see [[docs/reference/constants]].
 5. **windows-reactor is pinned** - `=0.101.0` is a preview API with no MediaPlayerElement; trim plays video through `MediaPlayer` frame-server mode into a `SwapChainPanel` (`gui/src/player.rs`), with FFmpeg stills as fallback. Keep UI code thin; blocking work stays on worker threads and returns through `ComponentCompletion`; UI updates only on the UI thread.
-6. **Version + release stay in sync** - `native/Cargo.toml` is the single version source (`1.5.8`); tags are `vX.Y.Z` and must match it; the release workflow uploads `BornCompress-Setup.msi` + `latest.json` for the in-app updater.
+6. **Version + release stay in sync** - `native/Cargo.toml` is the single version source (`1.5.9`); tags are `vX.Y.Z` and must match it; the release workflow uploads `BornCompress-Setup.msi` + `latest.json` for the in-app updater.
 7. **Check the published version first** - run `git fetch --tags` and `git status` before changing code; this checkout can be behind releases made elsewhere. The next version follows the newest tag on GitHub. Record every release under Versioning in [[docs/build/build-and-release]] and in `decisions.md` with the version in the heading. `.githooks` enforces this; enable it once per clone with `git config core.hooksPath .githooks`.
 
 ---
@@ -184,7 +184,7 @@ When creating or significantly modifying a feature:
 - **The app reopens after an update** - the MSI (`ReopenApp`, only `/passive` upgrades) opens it with `--updated`; a temp copy of the CLI waits for msiexec and opens it with `--update-failed=<code>` on failure. Don't make both do the same case; see [[docs/features/entry-modes]]
 - **Updates install in place and roll back** - keep `MajorUpgrade Schedule="afterInstallExecute"`, `REINSTALLMODE=amus` and the menu registration after `RemoveExistingProducts`; see [[docs/build/build-and-release]]
 - **Context-menu launch must stay unpackaged** - the extension runs in a packaged `dllhost` surrogate and its child processes inherit that package identity, which gives a gray placeholder taskbar icon. `LaunchFromExplorer` starts the app through the desktop Explorer instead; `ShellExecuteW` is only the fallback. The manifest's `Executable` does not affect this. Verify by invoking the registered command, not by launching the exe
-- **GUI settings** - `%APPDATA%\BornCompress\settings.json` remembers the last Save-to folder and the Trim volume; write through `update_settings` so one setting never erases another. The CLI ignores it
+- **GUI settings** - `%APPDATA%\BornCompress\settings.json` remembers the last Save-to folder, the `Same folder as the video` checkbox and the Trim volume; write through `update_settings` so one setting never erases another. The CLI ignores it
 
 ---
 
