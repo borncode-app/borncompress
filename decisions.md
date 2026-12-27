@@ -5,6 +5,12 @@
 
 ---
 
+## 2026-12-27: Link the C runtime and close the dialog before the window (1.5.7)
+
+- **Decision**: `.cargo/config.toml` sets `+crt-static` for the Windows target, and `package.ps1` rejects an exe that imports `VCRUNTIME140.dll`. `close_guard.rs` closes an open `ContentDialog` before the window.
+- **Why**: Both exes needed `VCRUNTIME140.dll`, which Windows does not include and the MSI did not install. Bundling the DLL would add a file to keep updated. Closing the window with the dialog open crashed in `Microsoft.ui.xaml.dll` every time (also in 1.5.6), sometimes leaving a process without a window; windows-reactor has no close hook.
+- **Impact**: The import tables no longer list the runtime; not tested on a clean Windows. 20 of 20 closes with the dialog open ended without a crash. Version 1.5.7.
+
 ## 2026-12-27: The app reopens after an update and shows the result (1.5.7)
 
 - **Decision**: The MSI reopens the app after a `/passive` upgrade (`--updated`, `Updated to X.Y.Z`). A copy of the CLI in `%TEMP%` runs msiexec, and reopens the old version if it fails (`--update-failed=<code>`). The main window shows the version at the bottom left.

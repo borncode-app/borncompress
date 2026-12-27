@@ -94,6 +94,9 @@ native/
   the CLI copy (failure) reopens the app; `Startup.update` carries the result.
 - **Cancellation**: `CancelFlag` is an `Arc<AtomicBool>` watched by a helper thread in `run_ffmpeg`;
   it kills the child and the worker removes the partial output before emitting `Cancelled`.
+- **Close with the dialog open**: WinUI crashes if the window closes while a `ContentDialog` is open.
+  `close_guard.rs` subclasses the window, turns that `WM_CLOSE` into `CloseRequested`, and the app closes the
+  dialog first and the window 400 ms later.
 - **Window close**: `CompressApp::drop` marks the flag and joins the compression worker (which
   cleans up) before the process exits.
 

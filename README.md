@@ -114,12 +114,13 @@ Trimming solves the first two.
 
 The app checks GitHub for a new version when it opens, and only then.
 
-| Update available | Downloading |
-| :---: | :---: |
-| ![Update available](docs/demo/app-update.png) | ![Downloading an update](docs/demo/app-update-download.png) |
+| Update available | Downloading | Updated |
+| :---: | :---: | :---: |
+| ![Update available](docs/demo/app-update.png) | ![Downloading an update](docs/demo/app-update-download.png) | ![Updated](docs/demo/app-updated.png) |
 
 The download is checked against its published SHA-256 before it runs. Installing an update asks for
-administrator permission once.
+administrator permission once, then the app reopens. If the update fails, the old version reopens and
+says so.
 
 ### Light theme
 

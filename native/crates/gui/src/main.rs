@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod close_guard;
 mod player;
 mod trim;
 
@@ -39,6 +40,8 @@ const VIDEO_EXTENSIONS: [&str; 15] = [
 const PREVIEW_FILTER: &str = "scale=960:540:force_original_aspect_ratio=decrease";
 const TRIM_TICK: Duration = Duration::from_millis(33);
 const VOLUME_SAVE_DELAY: Duration = Duration::from_millis(400);
+/// Long enough for the confirmation dialog to finish closing.
+const DIALOG_CLOSE_DELAY: Duration = Duration::from_millis(400);
 
 // ---------------------------------------------------------------------------
 // State
@@ -176,6 +179,9 @@ enum Message {
     Compress,
     Cancel,
     ConfirmClosed(ContentDialogResult),
+    CloseGuardReady,
+    CloseRequested,
+    CloseWindow,
     Worker(WorkerEvent),
     OpenVideo,
     ShowInFolder,
@@ -242,6 +248,8 @@ struct CompressApp {
     screen: Screen,
     error: Option<UiError>,
     pending: Option<Pending>,
+    /// Set while the dialog closes before the window does.
+    closing: Option<ComponentTimer>,
     cancel_flag: Option<CancelFlag>,
     worker: Option<thread::JoinHandle<()>>,
     update: Option<UpdateState>,
@@ -275,6 +283,7 @@ impl Component for CompressApp {
             volume_save: None,
             screen: Screen::Idle,
             pending: None,
+            closing: None,
             cancel_flag: None,
             worker: None,
             update: None,
@@ -385,7 +394,16 @@ impl Component for CompressApp {
                     }
                 }
             }
+            Message::CloseGuardReady => {}
+            Message::CloseRequested => {
+                self.pending = None;
+                self.closing = Some(context.set_timeout(DIALOG_CLOSE_DELAY, Message::CloseWindow));
+            }
+            Message::CloseWindow => {
+                let _ = context.close_window();
+            }
             Message::ConfirmClosed(result) => {
+                close_guard::disarm();
                 let Some(pending) = self.pending.take() else {
                     return;
                 };
@@ -404,7 +422,16 @@ impl Component for CompressApp {
                     }));
                 }
             }
-            Message::Worker(event) => self.on_worker_event(event),
+            Message::Worker(event) => {
+                self.on_worker_event(event);
+                if self.pending.is_some() {
+                    let completion = context.completion();
+                    let _ = context.run_window(move |window| {
+                        close_guard::arm(window.as_raw(), completion);
+                        Message::CloseGuardReady
+                    });
+                }
+            }
             Message::OpenVideo => {
                 if let Screen::Done { output, .. } = &self.screen
                     && let Err(error) = open_with_shell(output)
@@ -746,10 +773,10 @@ impl CompressApp {
         let base = if is_trim { 640.0 } else { 400.0 };
         let main_screen =
             matches!(self.screen, Screen::Idle) || matches!(self.screen, Screen::Done { .. });
-        let error_extra = if self.error.is_some() && main_screen {
-            132.0
-        } else {
-            0.0
+        let error_extra = match &self.error {
+            Some(error) if main_screen && error.details.is_empty() => 96.0,
+            Some(_) if main_screen => 148.0,
+            _ => 0.0,
         };
         let update_extra = if self.update.is_some() && main_screen {
             match &self.update {

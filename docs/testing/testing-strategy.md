@@ -104,7 +104,7 @@ Run `dist\BornCompress.exe` after `.\native\package.ps1`:
 - [ ] CLI: writes `_compressed_19mb.mp4` (~18 MB on a long 1080p clip) and copies an untrimmed 10–19 MB file.
 - [ ] Cancel during encode returns to the form with no partial file.
 - [ ] Close the window during encode → app exits fast, no `ffmpeg.exe` child, no partial output.
-- [ ] Over-5-minute untrimmed video → `ContentDialog`; Cancel returns to form.
+- [ ] Over-5-minute untrimmed video → `ContentDialog`; Cancel returns to form; closing the window while it is open exits without an `Application Error` event.
 - [ ] Invalid/corrupt input → `Couldn't read this video` InfoBar + `Details`.
 - [ ] Done: `Open video`, `Show in folder` (opens the output folder with the file selected, including paths with spaces), `Compress another`.
 - [ ] Light/dark (`BORNCOMPRESS_THEME=light|dark` QA override) and long Thai/Unicode paths.

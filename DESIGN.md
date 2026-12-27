@@ -76,7 +76,7 @@ The BornCompress wordmark stays inside the brand PNG/SVG assets.
 ## 4. Layout and States
 
 - **Window**: `460 × 400` for the main states, `800 × 640` for Trim (minimum `520 × 420`); height grows for an
-  error InfoBar (+132), an update banner (+88 / +108 while downloading), the updated InfoBar (+66) and an applied trim (+20);
+  error InfoBar (+96, or +148 with `Details`), an update banner (+88 / +108 while downloading), the updated InfoBar (+66) and an applied trim (+20);
   resizable, minimum `380 × 300`.
 - **Title bar**: BornCompress icon and name in every state.
 - **Version**: `v1.5.7` at the bottom left, 12 px, 60% opacity, in every state except Trim.
@@ -161,7 +161,7 @@ See `docs/reference/ui-strings.md` for the full string table.
 | Trim | `docs/demo/app-trim.png` |
 | Compressing, done | `docs/demo/app-progress.png`, `app-done.png` |
 | Long video, too long, unreadable | `docs/demo/app-long.png`, `app-too-long.png`, `app-error.png` |
-| Update available, downloading | `docs/demo/app-update.png`, `app-update-download.png` |
+| Update available, downloading, updated | `docs/demo/app-update.png`, `app-update-download.png`, `app-updated.png` |
 | Light theme | `docs/demo/app-trim-light.png`, `app-trimmed-light.png` |
 | Context menu (video) | `docs/demo/context-menu-video.png` |
 | Context menu (text file) | `docs/demo/context-menu-non-video.png` |

@@ -23,6 +23,9 @@ $distDir = Join-Path $repoRoot "dist"
 $required = @("BornCompress.exe", "BornCompress-cli.exe")
 foreach ($name in $required) {
     if (-not (Test-Path (Join-Path $releaseDir $name))) { throw "$name not found in $releaseDir" }
+    # .cargo\config.toml links the C runtime statically; a clean Windows has no VCRUNTIME140.dll.
+    $bytes = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes((Join-Path $releaseDir $name)))
+    if ($bytes -match "(?i)(vcruntime|msvcp)\d+[_\d]*\.dll") { throw "$name needs $($Matches[0]), which the installer does not include" }
 }
 
 if (Test-Path $distDir) { Remove-Item $distDir -Recurse -Force }

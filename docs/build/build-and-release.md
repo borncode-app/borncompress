@@ -43,6 +43,9 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
   - `ffmpeg.exe` only (no `ffprobe.exe`)
 - Excludes `*.pdb`, `*.d`, `*.rlib`, `fake-ffmpeg.exe`, `encode-bench.exe` and other `.exe` files.
 - Current output: **39 files, ~163.6 MB** (FFmpeg 9.1 is ~105.5 MiB; runtime + apps ~58 MB).
+- `.cargo\config.toml` links the C runtime statically (`+crt-static`), because Windows does not ship
+  `VCRUNTIME140.dll` and the MSI does not install it. `package.ps1` stops if an exe still needs it. Cargo
+  reads this file from the current directory upwards, so build from inside the repository.
 - `native\crates\gui\build.rs` embeds the BornCompress icon and version (`1.5.7.0`, read from
   `CARGO_PKG_VERSION`) via `rc.exe`; warns and skips if `rc.exe` is absent.
 
@@ -206,7 +209,9 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 
 `1.5.7` - The app reopens after an update and shows `Updated to X.Y.Z`, or `Couldn't install the update` if
 setup failed or permission was refused (failures show from the next update on). The main window shows the
-version at the bottom left.
+version at the bottom left. The C runtime is linked into the exes, so a clean Windows without
+`VCRUNTIME140.dll` can start the app. Closing the window while the long-video question is open no longer
+crashes.
 `1.5.6` - Updates install over the old version and roll back to it on failure, instead of uninstalling it
 first. Every file is always replaced. Certificates of earlier builds are removed.
 `1.5.5` - Results never exceed 19 MB: anything larger is compressed again. NVENC lands closer to the
