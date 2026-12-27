@@ -129,7 +129,7 @@ const CONFIGS: &[Config] = &[
     },
     Config {
         key: "nvenc_720p",
-        label: "NVENC p1 @ 720p (Fast mode)",
+        label: "NVENC p1 @ 720p",
         video_args: &[
             "-c:v",
             "h264_nvenc",

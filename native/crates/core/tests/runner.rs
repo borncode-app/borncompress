@@ -260,7 +260,6 @@ fn encode_plan_uses_x264_command_with_fake_binaries() {
     let output = dir.join("out.mp4");
     let options = EncodeOptions {
         encoder: Encoder::X264,
-        fast_mode: true,
         ..EncodeOptions::default()
     };
     let plan = build_ffmpeg_command(&fake_bin(), &input, &output, 60.0, &options, None).unwrap();
@@ -269,8 +268,7 @@ fn encode_plan_uses_x264_command_with_fake_binaries() {
         .iter()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    assert!(args.contains(&"-vf".to_string()));
-    assert!(args.iter().any(|arg| arg.contains("min(1280,iw)")));
+    assert!(args.contains(&"libx264".to_string()));
     assert_eq!(args.last().unwrap(), &output.to_string_lossy().into_owned());
     let _ = fs::remove_dir_all(&dir);
 }

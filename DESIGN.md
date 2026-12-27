@@ -1,6 +1,6 @@
 # BornCompress — Design System
 
-This document records the UI design of **BornCompress** (v1.5.11), a native Windows 11 WinUI 3 app.
+This document records the UI design of **BornCompress** (v1.5.12), a native Windows 11 WinUI 3 app.
 The brand kit in `assets/brand/` supplies the logo, icons and banner; this file covers how the brand
 is applied inside the app and installer.
 
@@ -77,9 +77,10 @@ The BornCompress wordmark stays inside the brand PNG/SVG assets.
 
 - **Window**: `460 × 412` for the main states, `800 × 640` for Trim (minimum `520 × 420`); height grows for an
   error InfoBar (+96, or +148 with `Details`), an update banner (+88 / +108 while downloading), the updated InfoBar (+66) and an applied trim (+20);
-  resizable, minimum `400 × 300`.
+  resizable, minimum `436 × 300`.
 - **Title bar**: BornCompress icon and name in every state.
-- **Version**: `v1.5.11` at the bottom left, 12 px, 60% opacity, in every state except Trim.
+- **Version**: `v1.5.12` at the bottom left, 12 px, 60% opacity, in every state except Trim.
+- **Feedback**: rounded text button (12 px, 72% opacity) next to the version. Opens `borncode.app/feedback` in the browser.
 - **GitHub link**: rounded button at the bottom right, on the same row: GitHub mark, repository name (12 px,
   72% opacity), amber star (`#F5A60B`) and semibold count. The count comes from GitHub and is hidden until known.
 - **Root**: 24 px side padding, 20 px top padding, 12 px bottom padding (20 px in Trim), wrapped in a vertical `ScrollViewer`
@@ -87,7 +88,7 @@ The BornCompress wordmark stays inside the brand PNG/SVG assets.
 - **Empty**: centered with 44 px top margin: `Drop a video here` (18 px semibold) and Accent
   `Choose video`. No card. Dropping a file anywhere on the window selects it.
 - **Selected (idle)**: rows for `Video`, `Save to` with the checkbox `Same folder as the video` under it (checked: the row dims to 60% and `Change` is disabled), `Trim` (`Full video` or `0:02.0 to 0:06.0` +
-  `4.0 s`, button `Trim`), checkbox `Fast mode (720p, 30 fps)`, full-width Accent
+  `4.0 s`, button `Trim`), full-width Accent
   `Compress to ~19MB`. Each row has a semibold title, secondary size/folder line, right-aligned
   `Change` / `Trim` button with distinct automation names.
 - **Trim**: command row (`Cancel` left, `Trim` centred, `Reset` Subtle + `Apply` Accent right), the
@@ -145,7 +146,7 @@ See `docs/reference/ui-strings.md` for the full string table.
 ## 6. Motion and Accessibility
 
 - Motion is limited to built-in `ProgressBar` animation and XAML control states.
-- Keyboard: `Choose video` takes initial focus; Tab reaches `Change`, `Trim`, fast mode and the
+- Keyboard: `Choose video` takes initial focus; Tab reaches `Change`, `Trim` and the
   primary action; on a trim handle Left/Right move 0.1 s (Shift: 1 s), Home/End jump to the limits; Space plays from anywhere in Trim; `ContentDialog` traps focus and
   closes on Escape.
 - Accessible names: `Change` buttons carry distinct automation names (`Change video`,

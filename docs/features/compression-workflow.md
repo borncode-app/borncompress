@@ -10,7 +10,7 @@
 bitrate for the **selected clip length** to stay under 19 MB, runs one FFmpeg pass with
 `-ss`/`-t` when trimmed, and reports progress with a cancel button. Full-length files up to 19 MB
 are copied or remuxed instead of encoded. The encoder is NVENC when available, otherwise x264
-`faster`; Fast mode adds 720p/30. Cancelling or closing the window stops FFmpeg and removes the
+`faster`. Cancelling or closing the window stops FFmpeg and removes the
 unfinished output.
 
 ## Context Snapshot
@@ -20,7 +20,7 @@ unfinished output.
 - Encoder: NVENC p1 when available, x264 `faster` fallback; `-pix_fmt yuv420p` converts 10-bit/HDR sources to 8-bit H.264
 - Inputs ≤ 19 MB (`COPY_MAX_BYTES = 19_000_000`) and **no trim**: copy/remux once FFmpeg can read the duration (corrupt files report an error); a trimmed clip is always encoded
 - H.264 video + AAC audio (128 kbps) in MP4
-- `-fps_mode passthrough` for the source frame timing (Fast mode replaces it with `-vf` scale + `-r 30`)
+- `-fps_mode passthrough` for the source frame timing
 - Bitrate calculation is approximate — output may vary 5–15%
 - On very long, low-bitrate inputs NVENC may overshoot. Any result over 19 MB is deleted and encoded again: NVENC falls back to x264, x264 lowers its bitrate (4 attempts at most)
 

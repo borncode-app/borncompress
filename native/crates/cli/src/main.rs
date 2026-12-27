@@ -4,13 +4,12 @@ use std::path::{Path, PathBuf};
 use borncompress_core::{
     CancelFlag, EncodeJob, EncodeOptions, INSTALL_UPDATE_ARG, MAX_WARN_DURATION_SECONDS,
     MIN_VIDEO_BITRATE_KBPS, RunOutcome, copy_or_remux, default_output_path, detect_h264_encoder,
-    env_flag, find_ffmpeg, format_duration, get_video_duration, install_and_report,
-    remove_partial_output, same_file_path, should_copy_source,
+    find_ffmpeg, format_duration, get_video_duration, install_and_report, remove_partial_output,
+    same_file_path, should_copy_source,
 };
 
 struct Args {
     input: Option<PathBuf>,
-    fast: bool,
     yes: bool,
     help: bool,
     version: bool,
@@ -23,7 +22,6 @@ where
 {
     let mut parsed = Args {
         input: None,
-        fast: env_flag("BORNCOMPRESS_FAST", "BORNCODE_FAST").is_some_and(|value| value == "1"),
         yes: false,
         help: false,
         version: false,
@@ -32,7 +30,6 @@ where
         let arg = arg.into();
         let text = arg.to_string_lossy();
         match text.as_ref() {
-            "--fast" => parsed.fast = true,
             "--yes" | "-y" => parsed.yes = true,
             "--help" | "-h" => parsed.help = true,
             "--version" | "-V" => parsed.version = true,
@@ -46,8 +43,7 @@ where
 
 fn usage() {
     println!("BornCompress CLI");
-    println!("Usage: BornCompress-cli <video> [--fast] [--yes]");
-    println!("  --fast     cap output at 720p / 30 fps");
+    println!("Usage: BornCompress-cli <video> [--yes]");
     println!("  --yes      skip the over-5-minute confirmation");
     println!("  --version  print the version");
 }
@@ -97,10 +93,10 @@ fn main() {
         usage();
         std::process::exit(1);
     };
-    std::process::exit(run(&input, args.fast, args.yes));
+    std::process::exit(run(&input, args.yes));
 }
 
-fn run(input: &Path, fast: bool, yes: bool) -> i32 {
+fn run(input: &Path, yes: bool) -> i32 {
     let Some(ffmpeg) = find_ffmpeg() else {
         println!("FFmpeg not found");
         return 1;
@@ -155,7 +151,6 @@ fn run(input: &Path, fast: bool, yes: bool) -> i32 {
         duration,
         options: EncodeOptions {
             encoder,
-            fast_mode: fast,
             ..EncodeOptions::default()
         },
         trim: None,
@@ -177,11 +172,7 @@ fn run(input: &Path, fast: bool, yes: bool) -> i32 {
         println!("Cancelled: user declined a video over 5 minutes");
         return 1;
     }
-    println!(
-        "Encoder: {}{}",
-        encoder.label(),
-        if fast { " (fast 720p/30)" } else { "" }
-    );
+    println!("Encoder: {}", encoder.label());
 
     let cancel = CancelFlag::new();
     match job.run(&cancel, |_| {}) {
@@ -216,9 +207,8 @@ mod tests {
 
     #[test]
     fn parses_positional_and_flags() {
-        let parsed = parse_args(["clip.mp4", "--fast", "--yes"]);
+        let parsed = parse_args(["clip.mp4", "--yes"]);
         assert_eq!(parsed.input.as_deref(), Some(Path::new("clip.mp4")));
-        assert!(parsed.fast);
         assert!(parsed.yes);
         assert!(!parsed.help);
         assert!(!parsed.version);

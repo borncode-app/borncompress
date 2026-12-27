@@ -37,7 +37,7 @@ Read with:
 
 ```text
 native/
-├── Cargo.toml                       # workspace version 1.5.11, release profile (thin LTO, strip)
+├── Cargo.toml                       # workspace version 1.5.12, release profile (thin LTO, strip)
 ├── package.ps1                      # cargo build --release + lean dist\
 └── crates/
     ├── core/                        # borncompress-core (library)
@@ -60,7 +60,7 @@ native/
     │   ├── src/trim.rs              # TrimState, timeline geometry, Trim view
     │   └── src/player.rs            # MediaPlayer frame server -> D3D11 swap chain
     ├── cli/                         # borncompress-cli -> BornCompress-cli.exe
-    │   └── src/main.rs              # args (--fast/--yes/--help/--version), console prompt, exit codes
+    │   └── src/main.rs              # args (--yes/--help/--version), console prompt, exit codes
     └── bench/                       # borncompress-bench -> encode-bench.exe
         └── src/main.rs              # x264/NVENC/copy benchmark -> bench/RESULTS.md
 ```

@@ -8,7 +8,7 @@
 ## Context Snapshot
 
 - All user-facing strings are English (see `.claude/rules/ui-language.md`)
-- Brand name: **BornCompress**; window title: **BornCompress**; version 1.5.11
+- Brand name: **BornCompress**; window title: **BornCompress**; version 1.5.12
 - Output files use `{name}_compressed_19mb.mp4`
 - Copy is deliberately minimal: no helper paragraphs, no status prefixes, no success dialogs,
   no explanation of internal copy/remux behavior
@@ -18,8 +18,10 @@
 | String | Where | Context |
 | --- | --- | --- |
 | `BornCompress` | `window_frame` | Window title |
-| `v{version}` | Bottom left, except Trim | e.g. `v1.5.11` |
+| `v{version}` | Bottom left, except Trim | e.g. `v1.5.12` |
 | `borncode-app/borncompress` + star count | Bottom right, except Trim | Opens the repository; count as `33` or `1.2k`, hidden until known. Automation name `{repo} on GitHub, {count} stars` |
+| `Feedback` | Next to the version, except Trim | Opens `https://borncode.app/feedback?app=borncompress&v={version}` |
+| `Couldn't open the feedback page` / `Go to borncode.app/feedback.` | Error InfoBar | The browser could not be opened |
 | `Couldn't open GitHub` / `Go to github.com/{repo}.` | Error InfoBar | The browser could not be opened |
 | `Drop a video here` | Empty state | Drop affordance (drop works anywhere in the window) |
 | `Choose video` | Empty state button | Opens the video picker |
@@ -32,7 +34,6 @@
 | `{seconds:.1} s` | Trim row subtitle | e.g. `4.0 s` |
 | `Change` | Row buttons | Automation names `Change video`, `Change save location`; trim button is `Trim video` |
 | `Unknown size` | Source subtitle | Metadata missing |
-| `Fast mode (720p, 30 fps)` | Checkbox | Caps resolution and fps |
 | `Compress to ~19MB` | Primary button | Starts compression |
 | `Compressing` | Working heading | |
 | `{percent}%` | Working state | Hidden until first FFmpeg timestamp |
@@ -115,15 +116,15 @@ Other UI text: `Details` (Expander header), `Close` (InfoBar close).
 
 | String | Context |
 | --- | --- |
-| `BornCompress CLI` / `Usage: BornCompress-cli <video> [--fast] [--yes]` | `--help` and missing argument |
-| `--fast` / `--yes` / `--version` | Usage help lines |
+| `BornCompress CLI` / `Usage: BornCompress-cli <video> [--yes]` | `--help` and missing argument |
+| `--yes` / `--version` | Usage help lines |
 | `BornCompress {version}` | `--version` |
 | `FFmpeg not found` | Missing dependency, exit 1 |
 | `[Warning] Very low video bitrate: {kbps:.2} kbps` | Below 64 kbps |
 | `Video is {duration} long; pass --yes to compress it without prompting.` | Over 5 minutes, non-interactive |
 | `Video is {duration} long (over 5 min). Compress anyway? [y/N]` | Terminal prompt |
 | `Cancelled: user declined a video over 5 minutes` | Declined / non-interactive, exit 1 |
-| `Encoder: NVENC` / `Encoder: NVENC (fast 720p/30)` / `Encoder: x264` | Before encoding |
+| `Encoder: NVENC` / `Encoder: x264` | Before encoding |
 | `OK: {path} ({mb:.2} MB)` | Success, exit 0 |
 | `OK (copied, no re-encode): {path} ({mb:.2} MB)` | Untrimmed input ≤ 19 MB, exit 0 |
 | `Compression cancelled` | Cancelled run, exit 1 |
@@ -162,7 +163,7 @@ Other UI text: `Details` (Expander header), `Close` (InfoBar close).
 - Separate Tk progress window strings
 - `BornCode Video Compressor (~9MB)` / `BornCode Video Compressor`
 - `FFmpeg/ffprobe not found` (no ffprobe anymore)
-- `Fast mode (720p · 30 fps)` (middle-dot punctuation)
+- `Fast mode (720p, 30 fps)` (removed)
 
 ---
 

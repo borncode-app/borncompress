@@ -5,6 +5,18 @@
 
 ---
 
+## 2026-12-27: Feedback form without an account (1.5.12)
+
+- **Decision**: `Feedback` in the bottom row opens `borncode.app/feedback` with the app name and version. The form, bot check (Cloudflare Turnstile), storage and Discord notification live in the website repository.
+- **Why**: GitHub Issues needs an account. A webhook or token inside the app would be public, because the source is, and the web form can change without an app release.
+- **Impact**: The app sends nothing itself and passes no file names or paths. Releases up to 1.5.11 have no button. Keep the URL and its `app` and `v` parameters working for released versions.
+
+## 2026-12-27: Remove Fast mode (1.5.12)
+
+- **Decision**: Fast mode (720p, 30 fps) is gone from the window, the CLI (`--fast`) and the environment (`BORNCOMPRESS_FAST`, `BORNCODE_FAST`).
+- **Why**: With NVENC it took 3.3 s against 3.1 s for the default and scored VMAF 90.3 against 98.0. It cost quality without saving time on the gaming PCs the app is made for.
+- **Impact**: The CLI ignores unknown `--` options, so scripts that still pass `--fast` keep working at full resolution. The window with a video chosen is 40 px shorter.
+
 ## 2026-12-27: Playhead as a cut marker, Space anywhere in Trim (1.5.11)
 
 - **Decision**: Dragging a handle no longer moves the playhead; the handle snaps to it within 8 px, and the video returns to the playhead's frame on release. The playhead shows its time. Space and a click on the video play and pause. Space no longer presses the focused button in Trim; Enter does.

@@ -14,10 +14,10 @@ size, quality, or prompts for both the GUI and the CLI.
 - Rust constants in `native/crates/core/src/lib.rs`
 - GUI/CLI share everything through `borncompress-core`
 - Single output target: at most 19 MB, for Discord's 20 MB free upload limit
-- Env vars: `BORNCOMPRESS_ENCODER=nvenc|x264`, `BORNCOMPRESS_FAST=1`, `BORNCOMPRESS_THEME=light|dark`,
-  `BORNCOMPRESS_UPDATE_FEED=<latest.json url>` (QA override), legacy `BORNCODE_ENCODER` and
-  `BORNCODE_FAST` still accepted
-- CLI flags: `--fast`, `--yes`, `--help`, `--version`
+- Env vars: `BORNCOMPRESS_ENCODER=nvenc|x264`, `BORNCOMPRESS_THEME=light|dark`,
+  `BORNCOMPRESS_UPDATE_FEED=<latest.json url>` (QA override), legacy `BORNCODE_ENCODER`
+  still accepted
+- CLI flags: `--yes`, `--help`, `--version`
 - GUI settings: `%APPDATA%\BornCompress\settings.json` remembers the last Save-to folder (`default_output_dir`), whether to save next to the video instead (`save_beside_video`) and the Trim preview volume (`trim_volume` 0-100, default 100; `trim_muted`); it also caches the repository star count for 6 hours (`github_stars`, `github_stars_checked`)
 
 ## When to Read This
@@ -47,9 +47,7 @@ size, quality, or prompts for both the GUI and the CLI.
 
 `detect_h264_encoder()` runs one 256×144 frame through `h264_nvenc` (15 s timeout); success selects
 NVENC (`-preset p1 -rc vbr -tune hq -multipass fullres`), failure/timeout falls back to `libx264 -preset faster`.
-`BORNCOMPRESS_ENCODER=nvenc|x264` forces detection off. Fast mode adds
-`scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease` and `-r 30` (drops
-`-fps_mode passthrough`). `-pix_fmt yuv420p` forces 8-bit H.264 output (10-bit/HDR inputs encode for
+`BORNCOMPRESS_ENCODER=nvenc|x264` forces detection off. `-pix_fmt yuv420p` forces 8-bit H.264 output (10-bit/HDR inputs encode for
 NVENC and Discord playback). `should_copy_source(input)` skips encoding only when there is no trim
 range and the file is at or below `COPY_MAX_BYTES`.
 
@@ -103,10 +101,8 @@ to 10 s uses the 10 s row (~14,200 kbps video).
 | `-preset` (GPU) | `p1` | Fastest NVENC preset | `p5`, `p7` slower/better quality |
 | `-multipass` (GPU) | `fullres` | Keeps NVENC closer to the target size | omit: faster, more retries |
 | `-ss` / `-t` | trim range | Single-pass trim (`-ss` before `-i`, `-t` after) | — |
-| `-fps_mode` | `passthrough` | Passthrough frame timing (removed in Fast mode) | — |
+| `-fps_mode` | `passthrough` | Passthrough frame timing | — |
 | `-pix_fmt` | `yuv420p` | Force 8-bit H.264 output (10-bit/HDR-safe) | — |
-| `-vf` (Fast mode) | `scale=…min(1280,iw)…min(720,ih)…` | Cap at 720p | — |
-| `-r` (Fast mode) | `30` | Cap frame rate | — |
 | `-c:a` | `aac` | AAC audio (MP4 standard) | `libmp3lame` |
 | `-b:a` | `128k` | Audio bitrate | `64k`, `256k` |
 | `-y` | flag | Overwrite output silently | — |

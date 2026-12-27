@@ -37,7 +37,7 @@ Releases for updates on launch.
 
 1. **WinUI 3 window** — drop/choose a video, optionally Trim, then Compress
 2. **Right-click Context Menu** — "Compress to ~19MB" launches `BornCompress.exe <path>` on the Trim screen
-3. **CLI** — `BornCompress-cli.exe <video> [--fast] [--yes]`
+3. **CLI** — `BornCompress-cli.exe <video> [--yes]`
 4. **Auto-update** — once on launch, compares the app version with the latest GitHub Release
 
 ## Context Snapshot
@@ -45,7 +45,7 @@ Releases for updates on launch.
 - Rust workspace in `native/`: `core` (library), `gui` (`BornCompress.exe`), `cli` (`BornCompress-cli.exe`), `bench` (`encode-bench.exe`)
 - English-only UI; copy is trimmed to avoid botsplaining (see [[DESIGN]])
 - Windows target (WinUI 3 + self-contained Windows App Runtime beside the exe)
-- Fix version `1.5.11` in `native/Cargo.toml`; tag `v1.5.11` triggers `.github/workflows/release.yml`
+- Fix version `1.5.12` in `native/Cargo.toml`; tag `v1.5.12` triggers `.github/workflows/release.yml`
 - FFmpeg is the only bundled media binary; `ffprobe` was removed
 - Output is H.264 video + AAC audio in MP4
 
@@ -80,7 +80,7 @@ Read with:
 
 - Author: Piyabordee
 - AI-Assisted Development: 100% developed with AI assistance (Author designed logic, AI implemented code)
-- First Release: v1.0.0 (current: v1.5.11, 19MB-only target, remembered Save-to folder, remembered Trim volume, context-menu launches through Explorer)
+- First Release: v1.0.0 (current: v1.5.12, 19MB-only target, remembered Save-to folder, remembered Trim volume, context-menu launches through Explorer)
 
 ---
 

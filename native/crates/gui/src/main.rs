@@ -41,6 +41,8 @@ const VIDEO_EXTENSIONS: [&str; 15] = [
     "3gp", "ogv",
 ];
 const PREVIEW_FILTER: &str = "scale=960:540:force_original_aspect_ratio=decrease";
+/// The form is part of the BornCode website; the app itself sends nothing.
+const FEEDBACK_PAGE: &str = "borncode.app/feedback";
 /// GitHub's mark on a 16 px grid.
 const GITHUB_MARK: &str = "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z";
 const STAR_GLYPH: &str = "\u{E735}";
@@ -61,7 +63,6 @@ const RAISE_DELAY: Duration = Duration::from_millis(300);
 #[derive(Clone, PartialEq)]
 struct Startup {
     path: Option<PathBuf>,
-    fast: bool,
     update: Option<UpdateOutcome>,
 }
 
@@ -187,7 +188,6 @@ enum Message {
     Dropped(Option<PathBuf>),
     DragActive(bool),
     BesideVideoChanged(bool),
-    FastChanged(bool),
     Compress,
     Cancel,
     ConfirmClosed(ContentDialogResult),
@@ -247,6 +247,7 @@ enum Message {
     DismissUpdated,
     StarsLoaded(u64),
     OpenRepo,
+    OpenFeedback,
     UpdateProgress(u32),
     UpdateDownloaded(Result<PathBuf, String>),
 }
@@ -259,7 +260,6 @@ struct CompressApp {
     trim: Option<TrimRange>,
     trim_dir: Option<PathBuf>,
     trim_session: u64,
-    fast_mode: bool,
     default_output_dir: Option<PathBuf>,
     /// Save next to the source; the remembered folder waits until this is off.
     beside_video: bool,
@@ -304,7 +304,6 @@ impl Component for CompressApp {
             trim: None,
             trim_dir: None,
             trim_session: 0,
-            fast_mode: input.fast,
             default_output_dir: load_default_output_dir(),
             beside_video: load_save_beside_video(),
             copied: None,
@@ -427,7 +426,6 @@ impl Component for CompressApp {
                     self.output = self.input.as_deref().map(|input| self.output_for(input));
                 }
             }
-            Message::FastChanged(checked) => self.fast_mode = checked,
             Message::Compress => {
                 if matches!(self.screen, Screen::Idle) {
                     self.begin_job(context.completion());
@@ -700,6 +698,16 @@ impl Component for CompressApp {
                     });
                 }
             }
+            Message::OpenFeedback => {
+                let url = format!("https://{FEEDBACK_PAGE}?app=borncompress&v={APP_VERSION}");
+                if let Err(error) = open_with_shell(Path::new(&url)) {
+                    self.error = Some(UiError {
+                        title: "Couldn't open the feedback page".to_string(),
+                        message: format!("Go to {FEEDBACK_PAGE}."),
+                        details: error,
+                    });
+                }
+            }
             Message::InstallUpdate => {
                 if let Some(UpdateState::Available(info)) = &self.update {
                     let info = info.clone();
@@ -753,7 +761,7 @@ impl Component for CompressApp {
                 min_width: Some(if matches!(self.screen, Screen::Trim(_)) {
                     520.0
                 } else {
-                    400.0
+                    436.0
                 }),
                 min_height: Some(if matches!(self.screen, Screen::Trim(_)) {
                     420.0
@@ -917,15 +925,9 @@ impl CompressApp {
         } else {
             0.0
         };
-        // The checkbox under Save to.
-        let video_extra = if self.input.is_some() && matches!(self.screen, Screen::Idle) {
-            40.0
-        } else {
-            0.0
-        };
         (
             width,
-            base + error_extra + update_extra + updated_extra + trim_extra + video_extra,
+            base + error_extra + update_extra + updated_extra + trim_extra,
         )
     }
 
@@ -957,7 +959,6 @@ impl CompressApp {
             return;
         };
         let cancel = CancelFlag::new();
-        let fast_mode = self.fast_mode;
         let trim = self.trim;
         self.cancel_flag = Some(cancel.clone());
         self.error = None;
@@ -968,7 +969,7 @@ impl CompressApp {
             cancelling: false,
         };
         self.worker = Some(thread::spawn(move || {
-            worker_job(ffmpeg, input, output, fast_mode, trim, cancel, completion);
+            worker_job(ffmpeg, input, output, trim, cancel, completion);
         }));
     }
 
@@ -1103,13 +1104,26 @@ impl CompressApp {
         });
     }
 
-    /// Version on the left, the GitHub repository with its star count on the right.
+    /// Version and feedback on the left, the GitHub repository with its star count on the right.
     fn footer(&self, context: &mut ViewContext<Self>) -> View {
         let version = TextBlock::new()
             .text(format!("v{APP_VERSION}"))
             .font_size(12.0)
             .opacity(0.6)
             .vertical_alignment(VerticalAlignment::Center);
+        let round =
+            || ResourceOverrides::new().set("ControlCornerRadius", CornerRadius::uniform(14.0));
+        let feedback = Button::new()
+            .content(
+                TextBlock::new()
+                    .text("Feedback")
+                    .font_size(12.0)
+                    .opacity(0.72),
+            )
+            .resource_overrides(round())
+            .padding(Thickness::xy(10.0, 5.0))
+            .grid_column(1)
+            .on_click(context.callback(|()| Message::OpenFeedback));
         let mut parts: Vec<View> = vec![
             PathIcon::new().data(GITHUB_MARK).opacity(0.72).into(),
             TextBlock::new()
@@ -1149,20 +1163,18 @@ impl CompressApp {
                     .spacing(6.0)
                     .children(parts),
             )
-            .resource_overrides(
-                ResourceOverrides::new().set("ControlCornerRadius", CornerRadius::uniform(14.0)),
-            )
+            .resource_overrides(round())
             .padding(Thickness::xy(10.0, 5.0))
             .automation_name(name)
             .horizontal_alignment(HorizontalAlignment::Right)
-            .grid_column(1)
+            .grid_column(2)
             .on_click(context.callback(|()| Message::OpenRepo));
         Grid::new()
-            .columns([GridLength::Auto, GridLength::STAR])
+            .columns([GridLength::Auto, GridLength::Auto, GridLength::STAR])
             .column_spacing(12.0)
             .margin(Thickness::new(24.0, 0.0, 24.0, 12.0))
             .grid_row(2)
-            .children((version, repo))
+            .children((version, feedback, repo))
             .into()
     }
 
@@ -1341,15 +1353,6 @@ impl CompressApp {
                     None,
                     Some(context.callback(|()| Message::OpenTrim)),
                 ));
-                items.push(
-                    CheckBox::new()
-                        .content("Fast mode (720p, 30 fps)")
-                        .is_checked(self.fast_mode)
-                        .on_is_checked_changed(context.callback(|checked: Option<bool>| {
-                            Message::FastChanged(checked.unwrap_or(false))
-                        }))
-                        .into(),
-                );
                 items.push(
                     Button::new()
                         .style(ButtonStyle::Accent)
@@ -1560,7 +1563,6 @@ fn worker_job(
     ffmpeg: PathBuf,
     input: PathBuf,
     output: PathBuf,
-    fast_mode: bool,
     trim: Option<TrimRange>,
     cancel: CancelFlag,
     completion: ComponentCompletion<Message>,
@@ -1660,7 +1662,6 @@ fn worker_job(
         duration: clip_duration,
         options: EncodeOptions {
             encoder,
-            fast_mode,
             ..EncodeOptions::default()
         },
         trim: effective_trim,
@@ -1938,12 +1939,9 @@ fn show_in_folder(path: &Path) -> Result<(), String> {
 fn parse_startup(args: impl Iterator<Item = std::ffi::OsString>) -> Startup {
     let mut path = None;
     let mut update = None;
-    let mut fast = env_flag("BORNCOMPRESS_FAST", "BORNCODE_FAST").is_some_and(|value| value == "1");
     for arg in args {
         let text = arg.to_string_lossy();
-        if arg == "--fast" {
-            fast = true;
-        } else if arg == UPDATED_ARG {
+        if arg == UPDATED_ARG {
             update = Some(UpdateOutcome::Installed);
         } else if let Some(code) = text.strip_prefix(UPDATE_FAILED_ARG) {
             update = Some(UpdateOutcome::Failed(code.parse().unwrap_or(-1)));
@@ -1951,7 +1949,7 @@ fn parse_startup(args: impl Iterator<Item = std::ffi::OsString>) -> Startup {
             path = Some(PathBuf::from(arg));
         }
     }
-    Startup { path, fast, update }
+    Startup { path, update }
 }
 
 fn main() {

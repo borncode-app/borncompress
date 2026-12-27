@@ -13,9 +13,9 @@ which prefills the file and opens the Trim screen. Auto-update runs once when th
 ## Context Snapshot
 
 - `BornCompress.exe` (window subsystem) is the GUI; `BornCompress-cli.exe` (console subsystem) is the CLI
-- `BornCompress.exe <path> [--fast]` - GUI pre-filled on the Trim screen (used by Explorer)
-- `BornCompress-cli.exe <path> [--fast] [--yes] [--help] [--version]`
-- Env: `BORNCOMPRESS_ENCODER=nvenc|x264`, `BORNCOMPRESS_FAST=1` (legacy `BORNCODE_*` still accepted)
+- `BornCompress.exe <path>` - GUI pre-filled on the Trim screen (used by Explorer)
+- `BornCompress-cli.exe <path> [--yes] [--help] [--version]`
+- Env: `BORNCOMPRESS_ENCODER=nvenc|x264` (legacy `BORNCODE_*` still accepted)
 - Closing the window or pressing `Cancel` stops FFmpeg and deletes the partial output
 
 ## When to Read This
@@ -36,9 +36,9 @@ which prefills the file and opens the Trim screen. Auto-update runs once when th
 **Flow:**
 1. `CompressApp::create` finds `ffmpeg.exe` (`find_ffmpeg`); if absent, shows `FFmpeg is missing`.
 2. A background thread checks GitHub Releases once (see Auto-update).
-3. If a path argument was passed: prefill input, default output, fast mode from `--fast`/env, and open the Trim screen.
+3. If a path argument was passed: prefill input, default output, and open the Trim screen.
 4. Empty state: `Choose video` (native Open dialog with the video filter) or drop a file anywhere in the window.
-5. Selecting a file fills `Video`, `Save to` (`{stem}_compressed_19mb.mp4` next to the source, or in the folder last picked through Save to), `Trim` (`Full video` by default), `Fast mode`, and `Compress to ~19MB`. Picking another file clears the trim but keeps the remembered output folder.
+5. Selecting a file fills `Video`, `Save to` (`{stem}_compressed_19mb.mp4` next to the source, or in the folder last picked through Save to), `Trim` (`Full video` by default), and `Compress to ~19MB`. Picking another file clears the trim but keeps the remembered output folder.
 6. **Trim** opens the Trim screen: video playback, a track with start/end handles (0.1 s steps) and playhead, mute and preview volume (remembered in `settings.json`), `Apply` / `Cancel` / `Reset`. Apply stores the range and returns to the selected state; the row shows e.g. `0:02.0 to 0:06.0` / `4.0 s`.
 7. `Compress to ~19MB` probes, builds the plan (with `-ss`/`-t` when trimmed), copies/remuxes untrimmed files up to 19 MB, or starts FFmpeg.
 8. Over 5 minutes of the **selected clip**: `ContentDialog` asks first; `Cancel` returns to the form.
@@ -51,9 +51,9 @@ which prefills the file and opens the Trim screen. Auto-update runs once when th
 
 ## Mode 2: CLI
 
-**Triggered by:** `BornCompress-cli.exe <path> [--fast] [--yes]`.
+**Triggered by:** `BornCompress-cli.exe <path> [--yes]`.
 
-1. `--help` prints usage (exit 1 without a path); `--version` prints `BornCompress 1.5.11`.
+1. `--help` prints usage (exit 1 without a path); `--version` prints `BornCompress 1.5.12`.
 2. Find FFmpeg; missing → `FFmpeg not found`, exit 1.
 3. Default output `{stem}_compressed_19mb.mp4` next to the input.
 4. Full-length file ≤ 19 MB and copy/remux succeeds → `OK (copied, no re-encode): …`, exit 0.
@@ -61,7 +61,7 @@ which prefills the file and opens the Trim screen. Auto-update runs once when th
 6. Low bitrate (< 64 kbps) → `[Warning] Very low video bitrate: … kbps`.
 7. Over 5 minutes: `--yes` skips; terminal prompts `[y/N]`; non-interactive without `--yes` prints
    `Video is … long; pass --yes to compress it without prompting.` and exits 1.
-8. Print `Encoder: NVENC` / `Encoder: x264` (+ ` (fast 720p/30)`).
+8. Print `Encoder: NVENC` / `Encoder: x264`.
 9. Success `OK: {path} ({size_mb:.2} MB)` exit 0; failure `ERR: …` exit 2.
 
 Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs or message boxes.
@@ -86,7 +86,7 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
 
 - Triggered once in `CompressApp::create`; never polled periodically and not run by the CLI.
 - Request: `GET https://github.com/borncode-app/borncompress/releases/latest/download/latest.json`
-  with `User-Agent: BornCompress/1.5.11`. This is a plain download, so it doesn't use the API limit.
+  with `User-Agent: BornCompress/1.5.12`. This is a plain download, so it doesn't use the API limit.
 - If `latest.json` can't be read: `GET https://api.github.com/repos/borncode-app/borncompress/releases/latest`,
   then its `latest.json` or `.msi` asset.
 - If the manifest `version` is newer than `CARGO_PKG_VERSION`: banner `Version X.Y.Z is available`

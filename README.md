@@ -93,7 +93,7 @@ unfinished file.
 
 Click **Copy**, then press Ctrl+V in Discord to attach the video.
 
-**Fast mode** outputs 720p at 30 fps. An untrimmed video that is 19 MB or smaller is copied
+An untrimmed video that is 19 MB or smaller is copied
 without re-encoding.
 
 ### Output size
@@ -143,7 +143,6 @@ The app follows the Windows theme.
 ```powershell
 $cli = "C:\Program Files\BornCompress\BornCompress-cli.exe"
 & $cli "C:\Videos\clip.mkv"
-& $cli --fast "C:\Videos\clip.mkv"   # 720p, 30 fps
 & $cli --yes "C:\Videos\long.mp4"    # don't ask about videos over 5 minutes
 ```
 
@@ -161,7 +160,6 @@ Encoding a 20-second 1080p clip on a Ryzen 5 5600 with a GTX 1650, measured in 1
 | Encoder | Time | VMAF | Size |
 | --- | ---: | ---: | ---: |
 | NVENC (default) | 3.1 s | 98.0 | 17.90 MB |
-| NVENC, Fast mode | 3.3 s | 90.3 | 18.78 MB |
 | x264 (no NVENC) | 8.0 s | 82.8 | 17.37 MB |
 
 ## Build
@@ -188,12 +186,16 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
    wrong or unrecorded version.
 2. Set the version in `native/Cargo.toml` and record it in the
    [release notes](docs/build/build-and-release.md#versioning) and `decisions.md`.
-3. Push a matching tag, such as `v1.5.11`.
+3. Push a matching tag, such as `v1.5.12`.
 
 The [release workflow](.github/workflows/release.yml) tests, builds and publishes the installer with
 the `latest.json` file that the app's update check reads.
 
 More detail is in the [documentation](docs/_index.md) and the [design guide](DESIGN.md).
+
+## Feedback
+
+[Send feedback](https://borncode.app/feedback?app=borncompress) without an account, or press **Feedback** in the app.
 
 ## License
 

@@ -109,7 +109,6 @@ pub struct EncodeOptions {
     pub target_mb: f64,
     pub audio_kbps: u32,
     pub encoder: Encoder,
-    pub fast_mode: bool,
 }
 
 impl Default for EncodeOptions {
@@ -118,7 +117,6 @@ impl Default for EncodeOptions {
             target_mb: TARGET_FILESIZE_MB,
             audio_kbps: AUDIO_BITRATE_KBPS,
             encoder: Encoder::X264,
-            fast_mode: false,
         }
     }
 }
@@ -691,19 +689,7 @@ pub fn build_ffmpeg_command(
             .map(OsString::from),
         ),
     }
-    if options.fast_mode {
-        command.extend(
-            [
-                "-vf",
-                "scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease",
-                "-r",
-                "30",
-            ]
-            .map(OsString::from),
-        );
-    } else {
-        command.extend(["-fps_mode", "passthrough"].map(OsString::from));
-    }
+    command.extend(["-fps_mode", "passthrough"].map(OsString::from));
     command.extend(["-pix_fmt", "yuv420p"].map(OsString::from));
     command.extend(["-c:a", "aac", "-b:a"].map(OsString::from));
     command.push(format!("{}k", options.audio_kbps).into());
@@ -1166,10 +1152,9 @@ mod tests {
     }
 
     #[test]
-    fn build_command_nvenc_and_fast_mode() {
+    fn build_command_nvenc_structure() {
         let options = EncodeOptions {
             encoder: Encoder::Nvenc,
-            fast_mode: true,
             ..EncodeOptions::default()
         };
         let plan = build_ffmpeg_command(
@@ -1192,14 +1177,8 @@ mod tests {
         let multipass = command.iter().position(|arg| arg == "-multipass").unwrap();
         assert_eq!(command[multipass + 1], "fullres");
         assert!(!command.contains(&"libx264".to_string()));
-        let vf = command.iter().position(|arg| arg == "-vf").unwrap();
-        assert_eq!(
-            command[vf + 1],
-            "scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease"
-        );
-        let rate = command.iter().position(|arg| arg == "-r").unwrap();
-        assert_eq!(command[rate + 1], "30");
-        assert!(!command.contains(&"-fps_mode".to_string()));
+        let fps_mode = command.iter().position(|arg| arg == "-fps_mode").unwrap();
+        assert_eq!(command[fps_mode + 1], "passthrough");
         assert!(command.contains(&"yuv420p".to_string()));
     }
 
