@@ -1,6 +1,6 @@
 # BornCompress — Design System
 
-This document records the UI design of **BornCompress** (v1.5.10), a native Windows 11 WinUI 3 app.
+This document records the UI design of **BornCompress** (v1.5.11), a native Windows 11 WinUI 3 app.
 The brand kit in `assets/brand/` supplies the logo, icons and banner; this file covers how the brand
 is applied inside the app and installer.
 
@@ -79,7 +79,7 @@ The BornCompress wordmark stays inside the brand PNG/SVG assets.
   error InfoBar (+96, or +148 with `Details`), an update banner (+88 / +108 while downloading), the updated InfoBar (+66) and an applied trim (+20);
   resizable, minimum `400 × 300`.
 - **Title bar**: BornCompress icon and name in every state.
-- **Version**: `v1.5.10` at the bottom left, 12 px, 60% opacity, in every state except Trim.
+- **Version**: `v1.5.11` at the bottom left, 12 px, 60% opacity, in every state except Trim.
 - **GitHub link**: rounded button at the bottom right, on the same row: GitHub mark, repository name (12 px,
   72% opacity), amber star (`#F5A60B`) and semibold count. The count comes from GitHub and is hidden until known.
 - **Root**: 24 px side padding, 20 px top padding, 12 px bottom padding (20 px in Trim), wrapped in a vertical `ScrollViewer`
@@ -93,7 +93,10 @@ The BornCompress wordmark stays inside the brand PNG/SVG assets.
 - **Trim**: command row (`Cancel` left, `Trim` centred, `Reset` Subtle + `Apply` Accent right), the
   video letterboxed on Mica and filling the window, one bar with Play/Pause, the track,
   Mute/Unmute and a 100 px volume slider, then start time, selected duration and end time. Handles (16 px) sit outside the
-  selection and snap to 0.1 s; pressing the track moves the playhead inside the selection. Playback
+  selection and snap to 0.1 s; pressing the track moves the playhead inside the selection. The playhead's
+  time (12 px) sits right above it. Dragging a handle shows the frame there but leaves the playhead in place; within
+  8 px the handle lands on it, and past it the selection pushes it along. Clicking the video or pressing
+  Space anywhere on the screen plays and pauses, so buttons here are pressed with Enter. Playback
   stops at the end handle and returns to the start handle. A `ProgressRing` covers the video while
   it opens. Videos Windows can't play show FFmpeg still frames with Play, Mute and volume disabled.
 - **Working**: `Compressing` (20 px semibold), output file name, percent (32 px semibold),
@@ -105,7 +108,8 @@ The BornCompress wordmark stays inside the brand PNG/SVG assets.
   `Cancel`).
 - **Error**: InfoBar at the top of the current state; raw stderr in a collapsed `Details`
   Expander (selectable). Closing the InfoBar dismisses it.
-- **Update banner** (launch check only, shown in idle/done): `Version X.Y.Z is available` with
+- **Update banner** (launch check only, shown in idle, done and Trim, where it sits above the command row and
+  the video shrinks instead of the window growing): `Version X.Y.Z is available` with
   `Install update` + `Later`; while downloading `Downloading update… NN%` + progress bar; failures
   show an InfoBar `Couldn't install the update` with `Details`.
 - **After an update**: the app reopens with a closable success InfoBar `Updated to X.Y.Z`, or the error
@@ -142,7 +146,7 @@ See `docs/reference/ui-strings.md` for the full string table.
 
 - Motion is limited to built-in `ProgressBar` animation and XAML control states.
 - Keyboard: `Choose video` takes initial focus; Tab reaches `Change`, `Trim`, fast mode and the
-  primary action; on a trim handle Left/Right move 0.1 s (Shift: 1 s), Home/End jump to the limits and Space plays; `ContentDialog` traps focus and
+  primary action; on a trim handle Left/Right move 0.1 s (Shift: 1 s), Home/End jump to the limits; Space plays from anywhere in Trim; `ContentDialog` traps focus and
   closes on Escape.
 - Accessible names: `Change` buttons carry distinct automation names (`Change video`,
   `Change save location`, `Trim video`); progress exposes busy state/percent; trim handles are named

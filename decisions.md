@@ -5,6 +5,18 @@
 
 ---
 
+## 2026-12-27: Playhead as a cut marker, Space anywhere in Trim (1.5.11)
+
+- **Decision**: Dragging a handle no longer moves the playhead; the handle snaps to it within 8 px, and the video returns to the playhead's frame on release. The playhead shows its time. Space and a click on the video play and pause. Space no longer presses the focused button in Trim; Enter does.
+- **Why**: A user looked for the end of a clip with the playhead, then lost that spot when dragging the handle, and couldn't see its time. Space did nothing after clicking the video or the track.
+- **Impact**: WinUI drops the focus on clicks outside controls and on moving the window, and keys then never reach the screen. The Play button takes the focus back through `Message::TrimFocus`. A plain click on the title bar without moving the window still loses it. Version 1.5.11.
+
+## 2026-12-27: Update banner on the Trim screen (1.5.11)
+
+- **Decision**: The Trim screen shows the same update banner as the main window, above the command row. The window keeps its size and the video shrinks.
+- **Why**: The right-click menu opens straight into Trim, so people who only start the app that way never saw an update. The banner arrives about a second after opening; growing the window would override a size the user set and could move the track during a drag.
+- **Impact**: The banner is the last child of its grid, because inserting it before the video would recreate the `SwapChainPanel` and drop the picture. Version 1.5.11.
+
 ## 2026-12-27: Check for updates through latest.json (1.5.10)
 
 - **Decision**: The update check downloads `releases/latest/download/latest.json` from github.com. The release API is asked only when that file can't be read. `BORNCOMPRESS_UPDATE_FEED` now points to a `latest.json`, without the fallback.

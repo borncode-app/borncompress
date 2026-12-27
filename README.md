@@ -67,6 +67,7 @@ A folder picked through **Save to** becomes the default output folder for later 
 ### 2. Trim it (optional)
 
 Click **Trim**, drag the two handles around the part you want, and press play to check it with sound.
+To cut at an exact spot, pause there and drag a handle to the playhead; it snaps into place.
 **Apply** keeps the selection. The original file is never changed.
 
 | Trim | Selection applied |
@@ -78,7 +79,8 @@ Click **Trim**, drag the two handles around the part you want, and press play to
 | `Left` / `Right` | Move 0.1 s |
 | `Shift` + `Left` / `Right` | Move 1 s |
 | `Home` / `End` | Jump to the limit |
-| `Space` | Play or pause |
+
+`Space` or a click on the video plays and pauses.
 
 ### 3. Compress
 
@@ -116,6 +118,7 @@ Trimming solves the first two.
 ### Updates
 
 The app checks GitHub for a new version, and at times for the star count, when it opens and only then.
+A new version also shows on the Trim screen.
 
 | Update available | Downloading | Updated |
 | :---: | :---: | :---: |
@@ -185,7 +188,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
    wrong or unrecorded version.
 2. Set the version in `native/Cargo.toml` and record it in the
    [release notes](docs/build/build-and-release.md#versioning) and `decisions.md`.
-3. Push a matching tag, such as `v1.5.10`.
+3. Push a matching tag, such as `v1.5.11`.
 
 The [release workflow](.github/workflows/release.yml) tests, builds and publishes the installer with
 the `latest.json` file that the app's update check reads.

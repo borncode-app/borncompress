@@ -45,6 +45,7 @@ const PREVIEW_FILTER: &str = "scale=960:540:force_original_aspect_ratio=decrease
 const GITHUB_MARK: &str = "M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8z";
 const STAR_GLYPH: &str = "\u{E735}";
 const TRIM_TICK: Duration = Duration::from_millis(33);
+const FOCUS_DELAY: Duration = Duration::from_millis(100);
 const VOLUME_SAVE_DELAY: Duration = Duration::from_millis(400);
 /// Long enough for the confirmation dialog to finish closing.
 const DIALOG_CLOSE_DELAY: Duration = Duration::from_millis(400);
@@ -214,6 +215,7 @@ enum Message {
     TrimDragEnd,
     TrimNudge(Handle, f64),
     TrimPlayPause,
+    TrimFocus,
     TrimMute,
     TrimVolume(f64),
     SaveVolume,
@@ -565,14 +567,23 @@ impl Component for CompressApp {
                 }
             }
             Message::TrimDragEnd => {
-                if let Screen::Trim(state) = &mut self.screen {
-                    state.end_drag();
+                let returned = match &mut self.screen {
+                    Screen::Trim(state) => state.end_drag(),
+                    _ => false,
+                };
+                if returned {
+                    self.refresh_frame(context);
                 }
             }
             Message::TrimNudge(handle, delta) => {
                 self.edit_trim(context, |state| state.nudge(handle, delta));
             }
             Message::TrimReset => self.edit_trim(context, TrimState::reset),
+            Message::TrimFocus => {
+                if let Screen::Trim(state) = &self.screen {
+                    state.take_focus();
+                }
+            }
             Message::TrimPlayPause => {
                 if let Screen::Trim(state) = &mut self.screen {
                     state.toggle_play();
@@ -627,6 +638,8 @@ impl Component for CompressApp {
                     state.end = end;
                     state.playhead = start;
                     state.set_player(player);
+                    // The Play button can take the focus once this change has enabled it.
+                    state.timer = Some(context.set_timeout(FOCUS_DELAY, Message::TrimFocus));
                     ready = true;
                 }
                 if ready {
@@ -759,6 +772,10 @@ impl Component for CompressApp {
         }
         context.window_visuals(visuals);
         context.window_title(APP_NAME);
+        if matches!(self.screen, Screen::Trim(_)) {
+            // Moving the window by its title bar takes the focus off the screen as well.
+            context.on_window_placement(context.callback(|_: WindowPlacement| Message::TrimFocus));
+        }
 
         let content: View = match &self.screen {
             Screen::Idle => self.idle_view(context),
@@ -772,7 +789,21 @@ impl Component for CompressApp {
         };
         let is_trim = matches!(self.screen, Screen::Trim(_));
         let body: View = if is_trim {
-            content
+            // The banner comes last, so the video panel keeps its place in the tree and its swap
+            // chain. The video gives up the height: the window and the track below don't move.
+            let mut layers: Vec<View> = vec![Border::new().grid_row(1).content(content).into()];
+            if let Some(banner) = self.update_banner(context) {
+                layers.push(
+                    Border::new()
+                        .margin(Thickness::new(0.0, 0.0, 0.0, 16.0))
+                        .content(banner)
+                        .into(),
+                );
+            }
+            Grid::new()
+                .rows([GridLength::Auto, GridLength::STAR])
+                .children(layers)
+                .into()
         } else {
             ScrollViewer::new()
                 .horizontal_scroll_bar_visibility(ScrollBarVisibility::Disabled)
@@ -796,6 +827,13 @@ impl Component for CompressApp {
             .on_drag_over(context.callback(drag_active))
             .on_drag_leave(context.callback(|()| Message::DragActive(false)))
             .content(body);
+        if let Screen::Trim(state) = &self.screen {
+            // Buttons keep their clicks to themselves, so these come from everything else.
+            root = root
+                .background(Color::transparent())
+                .on_preview_key_down(state.space_key())
+                .on_pointer_released(context.callback(|_: PointerEventInfo| Message::TrimFocus));
+        }
         if self.drag_active && matches!(self.screen, Screen::Idle) {
             root = root.background(ThemeBrush::CardBackground);
         }

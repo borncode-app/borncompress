@@ -20,6 +20,9 @@ const VOLUME_WIDTH: f64 = 100.0;
 const TRACK_HEIGHT: f64 = 40.0;
 const HANDLE_WIDTH: f64 = 16.0;
 const PLAYHEAD_WIDTH: f64 = 2.0;
+const PLAYHEAD_LABEL_WIDTH: f64 = 64.0;
+/// How close a dragged handle has to come to the playhead to land on it.
+const MAGNET_REACH: f64 = 8.0;
 
 /// Play button before the track; mute button and volume slider after it.
 const TRACK_INSET_LEFT: f64 = BAR_PADDING + BUTTON_SIZE + BAR_SPACING;
@@ -42,6 +45,10 @@ pub struct Drag {
     target: DragTarget,
     /// Pointer window position minus the dragged time's track position.
     offset: f64,
+    /// Where the playhead was. It returns there when the handle moves back past it.
+    playhead: f64,
+    /// The playhead attracts the handle, unless the two started out together.
+    magnet: bool,
 }
 
 /// Maps between seconds and positions on the track. Handles sit outside the selected range.
@@ -68,6 +75,18 @@ impl Timeline {
 
     fn time(self, x: f64) -> f64 {
         ((x - HANDLE_WIDTH) / self.usable).clamp(0.0, 1.0) * self.duration
+    }
+
+    fn close(self, a: f64, b: f64) -> bool {
+        (self.x(a) - self.x(b)).abs() <= MAGNET_REACH
+    }
+
+    /// Where a handle dragged to `time` lands: on the playhead when it is close, else on 0.1 s.
+    fn land(self, time: f64, magnet: Option<f64>) -> f64 {
+        match magnet {
+            Some(playhead) if self.close(time, playhead) => playhead,
+            _ => snap(time, self.duration),
+        }
     }
 }
 
@@ -100,6 +119,8 @@ pub struct TrimState {
     pub start: f64,
     pub end: f64,
     pub playhead: f64,
+    /// The handle being moved: the video shows its frame instead of the playhead's.
+    preview: Option<Handle>,
     pub playing: bool,
     pub volume: TrimVolume,
     /// `None` when Windows can't play the file; still frames are shown instead.
@@ -109,11 +130,13 @@ pub struct TrimState {
     pub timer: Option<ComponentTimer>,
     drag: Option<Drag>,
     panel: ElementRef<SwapChainPanel>,
+    play_button: ElementRef<Button>,
     metrics: Option<Metrics>,
     attached: Option<SwapChainPanelBinding>,
     _observation: ElementObservation,
     start_keys: RoutedCallback<KeyEventInfo>,
     end_keys: RoutedCallback<KeyEventInfo>,
+    space_key: RoutedCallback<KeyEventInfo>,
 }
 
 impl TrimState {
@@ -145,6 +168,7 @@ impl TrimState {
             start: 0.0,
             end: 0.0,
             playhead: 0.0,
+            preview: None,
             playing: false,
             volume,
             player: None,
@@ -153,11 +177,13 @@ impl TrimState {
             timer: None,
             drag: None,
             panel,
+            play_button: ElementRef::new(),
             metrics: None,
             attached: None,
             _observation: observation,
             start_keys: handle_keys(Handle::Start, context.forward()),
             end_keys: handle_keys(Handle::End, context.forward()),
+            space_key: space_key(context.forward()),
         }
     }
 
@@ -208,38 +234,44 @@ impl TrimState {
         }
     }
 
-    /// Moves one end of the selection and shows the frame there.
-    fn move_handle(&mut self, handle: Handle, time: f64) {
-        let time = snap(time, self.duration);
+    /// Moves one end of the selection and shows the frame there. The playhead stays at `playhead`
+    /// unless the selection no longer reaches it.
+    fn move_handle(&mut self, handle: Handle, time: f64, playhead: f64) {
         match handle {
             Handle::Start => {
                 self.start = time.clamp(0.0, (self.end - MIN_TRIM_SPAN).max(0.0));
-                self.playhead = self.start;
             }
             Handle::End => {
                 let earliest = (self.start + MIN_TRIM_SPAN).min(self.duration);
                 self.end = time.clamp(earliest, self.duration);
-                self.playhead = self.end;
             }
         }
-        self.show_playhead();
+        self.playhead = playhead.clamp(self.start, self.end);
+        self.preview = Some(handle);
+        self.show_frame();
     }
 
     pub fn nudge(&mut self, handle: Handle, delta: f64) {
         self.pause();
-        self.move_handle(handle, self.handle_time(handle) + delta);
+        let time = snap(self.handle_time(handle) + delta, self.duration);
+        self.move_handle(handle, time, self.playhead);
     }
 
     pub fn begin_drag(&mut self, target: DragTarget, x: f64, window_x: f64) {
         self.pause();
         let timeline = self.timeline();
-        let anchor = match target {
-            DragTarget::Handle(handle) => timeline.x(self.handle_time(handle)),
-            DragTarget::Playhead => x,
+        let (anchor, magnet) = match target {
+            DragTarget::Handle(handle) => {
+                let time = self.handle_time(handle);
+                (timeline.x(time), !timeline.close(time, self.playhead))
+            }
+            DragTarget::Playhead => (x, false),
         };
         self.drag = Some(Drag {
             target,
             offset: window_x - anchor,
+            playhead: self.playhead,
+            magnet,
         });
         if target == DragTarget::Playhead {
             self.drag_to(window_x);
@@ -250,35 +282,48 @@ impl TrimState {
         let Some(drag) = self.drag else {
             return false;
         };
-        let time = self.timeline().time(window_x - drag.offset);
+        let timeline = self.timeline();
+        let time = timeline.time(window_x - drag.offset);
         match drag.target {
-            DragTarget::Handle(handle) => self.move_handle(handle, time),
-            DragTarget::Playhead => {
-                self.playhead = time.clamp(self.start, self.end);
-                self.show_playhead();
+            DragTarget::Handle(handle) => {
+                let time = timeline.land(time, drag.magnet.then_some(drag.playhead));
+                self.move_handle(handle, time, drag.playhead);
             }
+            DragTarget::Playhead => self.move_playhead(time.clamp(self.start, self.end)),
         }
         true
     }
 
-    pub fn end_drag(&mut self) {
-        self.drag = None;
+    /// Ends a drag; `true` when the video went back from a handle to the playhead.
+    pub fn end_drag(&mut self) -> bool {
+        let returns = self.drag.take().is_some() && self.preview.is_some();
+        if returns {
+            self.move_playhead(self.playhead);
+        }
+        returns
     }
 
     pub fn reset(&mut self) {
         self.pause();
         self.start = 0.0;
         self.end = self.duration;
-        self.playhead = 0.0;
-        self.show_playhead();
+        self.move_playhead(0.0);
     }
 
     /// Time to display: the last frame lies just before the end of the video.
     pub fn frame_time(&self) -> f64 {
-        self.playhead.min((self.duration - 0.05).max(0.0))
+        self.preview
+            .map_or(self.playhead, |handle| self.handle_time(handle))
+            .min((self.duration - 0.05).max(0.0))
     }
 
-    fn show_playhead(&self) {
+    fn move_playhead(&mut self, time: f64) {
+        self.playhead = time;
+        self.preview = None;
+        self.show_frame();
+    }
+
+    fn show_frame(&self) {
         if let Some(player) = &self.player {
             player.seek(self.frame_time());
         }
@@ -289,15 +334,18 @@ impl TrimState {
             self.pause();
             return;
         }
-        let Some(player) = &self.player else {
+        if self.player.is_none() {
             return;
-        };
-        if self.playhead < self.start || self.playhead >= self.end - FULL_TOLERANCE {
-            self.playhead = self.start;
-            player.seek(self.start);
         }
-        player.play();
-        self.playing = true;
+        if self.playhead < self.start || self.playhead >= self.end - FULL_TOLERANCE {
+            self.move_playhead(self.start);
+        } else if self.preview.is_some() {
+            self.move_playhead(self.playhead);
+        }
+        if let Some(player) = &self.player {
+            player.play();
+            self.playing = true;
+        }
     }
 
     fn pause(&mut self) {
@@ -320,8 +368,7 @@ impl TrimState {
         let position = player.position();
         if player.ended() || position.is_some_and(|position| position >= self.end) {
             self.pause();
-            self.playhead = self.start;
-            self.show_playhead();
+            self.move_playhead(self.start);
         } else if let Some(position) = position {
             self.playhead = position.clamp(self.start, self.end);
         }
@@ -347,15 +394,30 @@ impl TrimState {
                 GridLength::STAR,
                 GridLength::Auto,
                 GridLength::Auto,
+                GridLength::Auto,
             ])
             .row_spacing(12.0)
             .children((
                 self.command_row(context),
-                self.video(),
+                self.video(context),
+                self.playhead_time(),
                 self.bar(context),
                 self.times(),
             ))
             .into()
+    }
+
+    /// Space plays from anywhere on the screen, before a focused button can take it as a click.
+    ///
+    /// Only reaches the screen while something on it has the focus, see `take_focus`.
+    pub fn space_key(&self) -> RoutedCallback<KeyEventInfo> {
+        self.space_key.clone()
+    }
+
+    /// Clicking the video, the track or an empty spot takes the focus off the screen; the Play
+    /// button takes it back so the keyboard keeps working.
+    pub fn take_focus(&self) {
+        let _ = self.play_button.request_focus();
     }
 
     fn command_row(&self, context: &mut ViewContext<CompressApp>) -> View {
@@ -395,7 +457,7 @@ impl TrimState {
             .into()
     }
 
-    fn video(&self) -> View {
+    fn video(&self, context: &mut ViewContext<CompressApp>) -> View {
         let mut layers: Vec<View> = vec![SwapChainPanel::new().element_ref(&self.panel).into()];
         if self.preparing {
             layers.push(
@@ -415,7 +477,48 @@ impl TrimState {
         {
             layers.push(image.stretch(Stretch::Uniform).into());
         }
-        Grid::new().grid_row(1).children(layers).into()
+        Border::new()
+            .grid_row(1)
+            .background(Color::transparent())
+            .on_pointer_pressed(context.callback(|event: PointerEventInfo| {
+                if event.is_left_button_pressed {
+                    Message::TrimPlayPause
+                } else {
+                    Message::TrimDragEnd
+                }
+            }))
+            .content(Grid::new().children(layers))
+            .into()
+    }
+
+    /// The playhead's position on the track, inside the selection.
+    fn playhead_x(&self) -> f64 {
+        let timeline = self.timeline();
+        let (start, end) = (timeline.x(self.start), timeline.x(self.end));
+        timeline
+            .x(self.playhead)
+            .clamp(start, (end - PLAYHEAD_WIDTH).max(start))
+    }
+
+    /// The playhead's time, right above it.
+    fn playhead_time(&self) -> View {
+        let center = TRACK_INSET_LEFT + self.playhead_x() + PLAYHEAD_WIDTH / 2.0;
+        let label = TextBlock::new()
+            .text(if self.preparing {
+                String::new()
+            } else {
+                format_trim_time(self.playhead)
+            })
+            .font_size(12.0)
+            .width(PLAYHEAD_LABEL_WIDTH)
+            .text_alignment(TextAlignment::Center)
+            .canvas_left(center - PLAYHEAD_LABEL_WIDTH / 2.0);
+        Canvas::new()
+            .grid_row(2)
+            .height(16.0)
+            .margin(Thickness::new(0.0, 0.0, 0.0, -8.0))
+            .children((label,))
+            .into()
     }
 
     fn bar(&self, context: &mut ViewContext<CompressApp>) -> View {
@@ -428,6 +531,7 @@ impl TrimState {
             },
             if self.playing { "Pause" } else { "Play" },
         )
+        .element_ref(&self.play_button)
         .is_enabled(can_play)
         .grid_column(0)
         .on_click(context.callback(|()| Message::TrimPlayPause));
@@ -466,7 +570,7 @@ impl TrimState {
             .column_spacing(BAR_SPACING)
             .children((play, self.track(context), mute, volume));
         Border::new()
-            .grid_row(2)
+            .grid_row(3)
             .padding(Thickness::uniform(BAR_PADDING))
             .corner_radius(CornerRadius::uniform(8.0))
             .background(ThemeBrush::CardBackground)
@@ -516,15 +620,12 @@ impl TrimState {
                     .is_hit_test_visible(false)
                     .into(),
             );
-            let playhead = timeline
-                .x(self.playhead)
-                .clamp(start, (end - PLAYHEAD_WIDTH).max(start));
             layers.push(
                 Rectangle::new()
                     .fill(ThemeBrush::PrimaryText)
                     .width(PLAYHEAD_WIDTH)
                     .height(TRACK_HEIGHT)
-                    .canvas_left(playhead)
+                    .canvas_left(self.playhead_x())
                     .is_hit_test_visible(false)
                     .into(),
             );
@@ -590,7 +691,7 @@ impl TrimState {
                 .font_size(14.0)
         };
         Grid::new()
-            .grid_row(3)
+            .grid_row(4)
             .margin(Thickness::new(
                 TRACK_INSET_LEFT,
                 0.0,
@@ -649,10 +750,22 @@ fn handle_keys(handle: Handle, send: Callback<Message>) -> RoutedCallback<KeyEve
             VirtualKey::RIGHT => Message::TrimNudge(handle, step),
             VirtualKey::HOME => Message::TrimNudge(handle, f64::NEG_INFINITY),
             VirtualKey::END => Message::TrimNudge(handle, f64::INFINITY),
-            VirtualKey::SPACE => Message::TrimPlayPause,
             _ => return false,
         };
         send.call(message);
+        true
+    })
+}
+
+fn space_key(send: Callback<Message>) -> RoutedCallback<KeyEventInfo> {
+    RoutedCallback::new(move |event: KeyEventInfo| {
+        if event.key != VirtualKey::SPACE {
+            return false;
+        }
+        // Holding the key down must not flicker between playing and paused.
+        if !event.status.was_down {
+            send.call(Message::TrimPlayPause);
+        }
         true
     })
 }
@@ -679,6 +792,17 @@ mod tests {
         assert_eq!(snap(120.2, 120.04), 120.04);
         assert_eq!(snap(f64::INFINITY, 120.04), 120.04);
         assert_eq!(snap(f64::NEG_INFINITY, 120.04), f64::NEG_INFINITY);
+    }
+
+    #[test]
+    fn dragged_handle_lands_on_a_close_playhead() {
+        let timeline = Timeline::new(120.0, 712.0);
+        let playhead = 42.34;
+        let near = timeline.time(timeline.x(playhead) + MAGNET_REACH - 0.5);
+        let far = timeline.time(timeline.x(playhead) + MAGNET_REACH + 0.5);
+        assert_eq!(timeline.land(near, Some(playhead)), playhead);
+        assert_eq!(timeline.land(far, Some(playhead)), snap(far, 120.0));
+        assert_eq!(timeline.land(near, None), snap(near, 120.0));
     }
 
     #[test]

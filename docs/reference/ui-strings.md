@@ -8,7 +8,7 @@
 ## Context Snapshot
 
 - All user-facing strings are English (see `.claude/rules/ui-language.md`)
-- Brand name: **BornCompress**; window title: **BornCompress**; version 1.5.10
+- Brand name: **BornCompress**; window title: **BornCompress**; version 1.5.11
 - Output files use `{name}_compressed_19mb.mp4`
 - Copy is deliberately minimal: no helper paragraphs, no status prefixes, no success dialogs,
   no explanation of internal copy/remux behavior
@@ -18,7 +18,7 @@
 | String | Where | Context |
 | --- | --- | --- |
 | `BornCompress` | `window_frame` | Window title |
-| `v{version}` | Bottom left, except Trim | e.g. `v1.5.10` |
+| `v{version}` | Bottom left, except Trim | e.g. `v1.5.11` |
 | `borncode-app/borncompress` + star count | Bottom right, except Trim | Opens the repository; count as `33` or `1.2k`, hidden until known. Automation name `{repo} on GitHub, {count} stars` |
 | `Couldn't open GitHub` / `Go to github.com/{repo}.` | Error InfoBar | The browser could not be opened |
 | `Drop a video here` | Empty state | Drop affordance (drop works anywhere in the window) |
@@ -48,7 +48,7 @@
 | String | Context |
 | --- | --- |
 | `Trim` | Screen heading |
-| `{m:ss.t}` | Start time (left) and end time (right), e.g. `0:39.5` |
+| `{m:ss.t}` | Start time (left), end time (right) and playhead time (above the playhead), e.g. `0:39.5` |
 | `{seconds:.1} s` | Selected duration, e.g. `10.0 s` |
 | `Apply` | Accent button; stores the range (the whole video clears it) |
 | `Cancel` | Leaves Trim without changing the selection |
