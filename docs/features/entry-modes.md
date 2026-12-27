@@ -99,6 +99,8 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
   versions.
 - Failure or refused permission: the helper starts `BornCompress.exe --update-failed=<msiexec code>`, which
   shows `Couldn't install the update` with the code under `Details`. Exit codes 0, 1641 and 3010 are success.
+- In both cases the app raises its window once, without taking the focus: Windows leaves a window opened by a
+  background process behind the current one.
 - Offline, rate-limited, draft/prerelease, or no manifest: silently ignored.
 - `BORNCOMPRESS_UPDATE_FEED` overrides the release API URL for QA/testing.
 

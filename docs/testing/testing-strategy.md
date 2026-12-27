@@ -118,7 +118,7 @@ Run `dist\BornCompress.exe` after `.\native\package.ps1`:
       right-click menu shows **Compress to ~19MB** and opens Trim. Uninstall removes folder,
       shortcuts, package, cert and registry keys.
 - [ ] Normal (non-Fast) compress on FFmpeg 9.1 succeeds; 10-bit/HDR source encodes to 8-bit H.264.
-- [ ] Update result: accept the UAC prompt → the app reopens in front, not elevated, with `Updated to X.Y.Z`;
+- [ ] Update result: accept the UAC prompt → the app reopens on top of other windows, not elevated, with `Updated to X.Y.Z`;
       refuse it → the old version reopens with `Couldn't install the update`. No `BornCompress-update.exe`
       keeps running. A normal installer run does not open the app by itself.
 - [ ] MSI with UI: install, open from the last page, repair, uninstall while the app runs, and cancel

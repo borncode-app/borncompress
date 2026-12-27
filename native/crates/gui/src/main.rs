@@ -42,6 +42,8 @@ const TRIM_TICK: Duration = Duration::from_millis(33);
 const VOLUME_SAVE_DELAY: Duration = Duration::from_millis(400);
 /// Long enough for the confirmation dialog to finish closing.
 const DIALOG_CLOSE_DELAY: Duration = Duration::from_millis(400);
+/// The window has to be on screen before it can be raised.
+const RAISE_DELAY: Duration = Duration::from_millis(300);
 
 // ---------------------------------------------------------------------------
 // State
@@ -179,7 +181,8 @@ enum Message {
     Compress,
     Cancel,
     ConfirmClosed(ContentDialogResult),
-    CloseGuardReady,
+    WindowReady,
+    RaiseWindow,
     CloseRequested,
     CloseWindow,
     Worker(WorkerEvent),
@@ -250,6 +253,8 @@ struct CompressApp {
     pending: Option<Pending>,
     /// Set while the dialog closes before the window does.
     closing: Option<ComponentTimer>,
+    /// Set until a window reopened by an update has been raised.
+    raise: Option<ComponentTimer>,
     cancel_flag: Option<CancelFlag>,
     worker: Option<thread::JoinHandle<()>>,
     update: Option<UpdateState>,
@@ -284,6 +289,9 @@ impl Component for CompressApp {
             screen: Screen::Idle,
             pending: None,
             closing: None,
+            raise: input
+                .update
+                .map(|_| context.set_timeout(RAISE_DELAY, Message::RaiseWindow)),
             cancel_flag: None,
             worker: None,
             update: None,
@@ -394,7 +402,14 @@ impl Component for CompressApp {
                     }
                 }
             }
-            Message::CloseGuardReady => {}
+            Message::WindowReady => {}
+            Message::RaiseWindow => {
+                self.raise = None;
+                let _ = context.run_window(|window| {
+                    raise_window(window.as_raw());
+                    Message::WindowReady
+                });
+            }
             Message::CloseRequested => {
                 self.pending = None;
                 self.closing = Some(context.set_timeout(DIALOG_CLOSE_DELAY, Message::CloseWindow));
@@ -428,7 +443,7 @@ impl Component for CompressApp {
                     let completion = context.completion();
                     let _ = context.run_window(move |window| {
                         close_guard::arm(window.as_raw(), completion);
-                        Message::CloseGuardReady
+                        Message::WindowReady
                     });
                 }
             }
@@ -1629,6 +1644,20 @@ fn format_trim_time(seconds: f64) -> String {
     let minutes = tenths / 600;
     let secs = (tenths % 600) as f64 / 10.0;
     format!("{minutes}:{secs:04.1}")
+}
+
+/// Puts the window above the others without taking the keyboard focus. The installer opens the app
+/// from the background, where Windows would leave it behind the current window. With
+/// SWP_NOACTIVATE the second call would put it back there.
+fn raise_window(window: *mut std::ffi::c_void) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+    };
+    for order in [HWND_TOPMOST, HWND_NOTOPMOST] {
+        unsafe {
+            SetWindowPos(window, order, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+        }
+    }
 }
 
 /// Starts the update; the installer or its helper reopens this app when it ends.
