@@ -1,6 +1,6 @@
 # BornCompress — Design System
 
-This document records the UI design of **BornCompress** (v1.5.6), a native Windows 11 WinUI 3 app.
+This document records the UI design of **BornCompress** (v1.5.7), a native Windows 11 WinUI 3 app.
 The brand kit in `assets/brand/` supplies the logo, icons and banner; this file covers how the brand
 is applied inside the app and installer.
 
@@ -75,11 +75,12 @@ The BornCompress wordmark stays inside the brand PNG/SVG assets.
 
 ## 4. Layout and States
 
-- **Window**: `460 × 384` for the main states, `800 × 640` for Trim (minimum `520 × 420`); height grows for an
-  error InfoBar (+132), an update banner (+88 / +108 while downloading) and an applied trim (+20);
+- **Window**: `460 × 400` for the main states, `800 × 640` for Trim (minimum `520 × 420`); height grows for an
+  error InfoBar (+132), an update banner (+88 / +108 while downloading), the updated InfoBar (+66) and an applied trim (+20);
   resizable, minimum `380 × 300`.
 - **Title bar**: BornCompress icon and name in every state.
-- **Root**: 24 px side padding, 20 px top/bottom padding, wrapped in a vertical `ScrollViewer`
+- **Version**: `v1.5.7` at the bottom left, 12 px, 60% opacity, in every state except Trim.
+- **Root**: 24 px side padding, 20 px top padding, 12 px bottom padding (20 px in Trim), wrapped in a vertical `ScrollViewer`
   (`Auto` scrollbar, horizontal disabled) for large text/DPI safety.
 - **Empty**: centered with 44 px top margin: `Drop a video here` (18 px semibold) and Accent
   `Choose video`. No card. Dropping a file anywhere on the window selects it.
@@ -105,6 +106,8 @@ The BornCompress wordmark stays inside the brand PNG/SVG assets.
 - **Update banner** (launch check only, shown in idle/done): `Version X.Y.Z is available` with
   `Install update` + `Later`; while downloading `Downloading update… NN%` + progress bar; failures
   show an InfoBar `Couldn't install the update` with `Details`.
+- **After an update**: the app reopens with a closable success InfoBar `Updated to X.Y.Z`, or the error
+  InfoBar `Couldn't install the update`. Choosing a video clears either one.
 
 ---
 
@@ -119,7 +122,7 @@ the text begins, so text never sits on artwork.
 ## 5. Copy Rules (No Botsplaining)
 
 - Labels name controls or actions; no subtitles repeating them.
-- No idle status line; no success dialogs; the Done state is the result.
+- No idle status line; no success dialogs; the Done state is the result. The one success InfoBar is `Updated to X.Y.Z`.
 - No explanation of internals the user did not ask for (copy vs re-encode, bitrate formulas).
 - Errors state what happened + one next step; raw output stays under `Details`.
 - Trim copy is data only (`0:39.5`, `10.0 s`).

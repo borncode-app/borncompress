@@ -114,10 +114,13 @@ Run `dist\BornCompress.exe` after `.\native\package.ps1`:
 - [ ] MSI: run elevated (`msiexec /i installer\out\BornCompress-Setup.msi /passive` and accept UAC)
       installs 47 files to `C:\Program Files\BornCompress`, Public Desktop + All Users Start Menu
       shortcuts, uninstall entry, `HKLM\Software\BornCompress\InstallDir`, signer cert in
-      `LocalMachine\TrustedPeople`, sparse shell package `1.5.6.0` registered; Windows 11 main
+      `LocalMachine\TrustedPeople`, sparse shell package `1.5.7.0` registered; Windows 11 main
       right-click menu shows **Compress to ~19MB** and opens Trim. Uninstall removes folder,
       shortcuts, package, cert and registry keys.
 - [ ] Normal (non-Fast) compress on FFmpeg 9.1 succeeds; 10-bit/HDR source encodes to 8-bit H.264.
+- [ ] Update result: accept the UAC prompt → the app reopens in front, not elevated, with `Updated to X.Y.Z`;
+      refuse it → the old version reopens with `Couldn't install the update`. No `BornCompress-update.exe`
+      keeps running. A normal installer run does not open the app by itself.
 - [ ] MSI with UI: install, open from the last page, repair, uninstall while the app runs, and cancel
       during copying (nothing may remain in `C:\Program Files\BornCompress`).
 - [ ] If the installer changed: upgrade from the latest published MSI and compare every installed file with

@@ -50,6 +50,9 @@
                   ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File &quot;[INSTALLDIR]shell\remove-per-user.ps1&quot;"
                   Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
 
+    <!-- The updater closes the app before it runs setup, so reopen it. -->
+    <CustomAction Id="ReopenApp" FileKey="fil_BornCompress_exe" ExeCommand="--updated" Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
+
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="ProgramFiles64Folder">
         <Directory Id="INSTALLDIR" Name="BornCompress" />
@@ -113,6 +116,8 @@
       <Custom Action="TrustShell" After="RemoveExistingProducts">NOT (REMOVE~="ALL")</Custom>
       <Custom Action="RegisterShell" After="TrustShell">NOT (REMOVE~="ALL")</Custom>
       <Custom Action="RemovePerUser" After="InstallFinalize">NOT (REMOVE~="ALL")</Custom>
+      <!-- UILevel 3 is /passive, which the updater uses. The full installer has its own Open button. -->
+      <Custom Action="ReopenApp" After="RemovePerUser">WIX_UPGRADE_DETECTED AND UILevel = 3</Custom>
     </InstallExecuteSequence>
 
     <UIRef Id="BornCompressUI" />

@@ -14,11 +14,11 @@ use std::time::Duration;
 
 use borncompress_core::{
     CancelFlag, CoreError, EncodeJob, EncodeOptions, MAX_WARN_DURATION_SECONDS, RunOutcome,
-    TrimRange, TrimVolume, UpdateInfo, check_for_update, copy_or_remux, default_output_path,
-    detect_h264_encoder, download_update, env_flag, extract_frame, find_ffmpeg, format_duration,
-    get_video_duration, install_update, load_default_output_dir, load_trim_volume,
-    remember_output_dir, remember_trim_volume, remove_partial_output, same_file_path,
-    should_copy_source,
+    TrimRange, TrimVolume, UPDATE_FAILED_ARG, UPDATED_ARG, UpdateInfo, check_for_update,
+    copy_or_remux, default_output_path, detect_h264_encoder, download_update, env_flag,
+    extract_frame, find_ffmpeg, format_duration, get_video_duration, install_update,
+    load_default_output_dir, load_trim_volume, remember_output_dir, remember_trim_volume,
+    remove_partial_output, same_file_path, should_copy_source,
 };
 use windows_pickers::{OpenFilePicker, SaveFilePicker};
 use windows_reactor::*;
@@ -48,6 +48,14 @@ const VOLUME_SAVE_DELAY: Duration = Duration::from_millis(400);
 struct Startup {
     path: Option<PathBuf>,
     fast: bool,
+    update: Option<UpdateOutcome>,
+}
+
+/// How the update that reopened the app ended.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum UpdateOutcome {
+    Installed,
+    Failed(i32),
 }
 
 #[derive(Clone)]
@@ -89,6 +97,14 @@ impl UiError {
             title: "FFmpeg is missing".to_string(),
             message: "Reinstall BornCompress to restore it.".to_string(),
             details: String::new(),
+        }
+    }
+
+    fn update_failed(code: i32) -> Self {
+        Self {
+            title: "Couldn't install the update".to_string(),
+            message: "Try again, or download the installer from GitHub.".to_string(),
+            details: format!("Windows Installer error {code}"),
         }
     }
 
@@ -205,6 +221,7 @@ enum Message {
     UpdateFound(UpdateInfo),
     InstallUpdate,
     DismissUpdate,
+    DismissUpdated,
     UpdateProgress(u32),
     UpdateDownloaded(Result<PathBuf, String>),
 }
@@ -228,6 +245,8 @@ struct CompressApp {
     cancel_flag: Option<CancelFlag>,
     worker: Option<thread::JoinHandle<()>>,
     update: Option<UpdateState>,
+    /// Reopened by a finished update.
+    updated: bool,
     drag_active: bool,
 }
 
@@ -238,7 +257,11 @@ impl Component for CompressApp {
     fn create(input: &Startup, context: &ComponentContext<Self>) -> Self {
         let tools = find_ffmpeg();
         let mut app = Self {
-            error: tools.is_none().then(UiError::ffmpeg_missing),
+            error: match input.update {
+                _ if tools.is_none() => Some(UiError::ffmpeg_missing()),
+                Some(UpdateOutcome::Failed(code)) => Some(UiError::update_failed(code)),
+                _ => None,
+            },
             tools,
             input: None,
             input_size: None,
@@ -255,6 +278,7 @@ impl Component for CompressApp {
             cancel_flag: None,
             worker: None,
             update: None,
+            updated: input.update == Some(UpdateOutcome::Installed),
             drag_active: false,
         };
         if let Some(path) = &input.path {
@@ -545,9 +569,12 @@ impl Component for CompressApp {
                 }
             }
             Message::DismissUpdate => self.update = None,
+            Message::DismissUpdated => self.updated = false,
             Message::InstallUpdate => {
                 if let Some(UpdateState::Available(info)) = &self.update {
                     let info = info.clone();
+                    self.error = None;
+                    self.updated = false;
                     self.update = Some(UpdateState::Downloading { percent: 0 });
                     let completion = context.completion();
                     thread::spawn(move || {
@@ -569,7 +596,7 @@ impl Component for CompressApp {
                 }
             }
             Message::UpdateDownloaded(result) => match result {
-                Ok(path) => match install_update(&path) {
+                Ok(path) => match launch_installer(&path) {
                     Ok(()) => {
                         self.update = None;
                         let _ = context.close_window();
@@ -638,7 +665,12 @@ impl Component for CompressApp {
         };
 
         let mut root = Border::new()
-            .padding(Thickness::new(24.0, 20.0, 24.0, 20.0))
+            .padding(Thickness::new(
+                24.0,
+                20.0,
+                24.0,
+                if is_trim { 20.0 } else { 12.0 },
+            ))
             .drop_policy(DragDropPolicy::new().storage_items(
                 DragDropAction::new(DragDropOperation::Copy).caption("Compress video"),
             ))
@@ -651,9 +683,24 @@ impl Component for CompressApp {
             root = root.background(ThemeBrush::CardBackground);
         }
 
+        let mut rows: Vec<View> = vec![
+            title_bar.into(),
+            Border::new().grid_row(1).content(root).into(),
+        ];
+        if !is_trim {
+            rows.push(
+                TextBlock::new()
+                    .text(format!("v{APP_VERSION}"))
+                    .font_size(12.0)
+                    .opacity(0.6)
+                    .margin(Thickness::new(24.0, 0.0, 24.0, 10.0))
+                    .grid_row(2)
+                    .into(),
+            );
+        }
         let view: View = Grid::new()
-            .rows([GridLength::Auto, GridLength::STAR])
-            .children((title_bar, Border::new().grid_row(1).content(root)))
+            .rows([GridLength::Auto, GridLength::STAR, GridLength::Auto])
+            .children(rows)
             .into();
         if let Some(pending) = &self.pending {
             let body = TextBlock::new()
@@ -696,7 +743,7 @@ impl CompressApp {
     fn window_size(&self) -> (f64, f64) {
         let is_trim = matches!(self.screen, Screen::Trim(_));
         let width = if is_trim { 800.0 } else { 460.0 };
-        let base = if is_trim { 640.0 } else { 384.0 };
+        let base = if is_trim { 640.0 } else { 400.0 };
         let main_screen =
             matches!(self.screen, Screen::Idle) || matches!(self.screen, Screen::Done { .. });
         let error_extra = if self.error.is_some() && main_screen {
@@ -712,13 +759,21 @@ impl CompressApp {
         } else {
             0.0
         };
+        let updated_extra = if self.updated && matches!(self.screen, Screen::Idle) {
+            66.0
+        } else {
+            0.0
+        };
         // The trim row gains a second line once a range is set.
         let trim_extra = if self.trim.is_some() && matches!(self.screen, Screen::Idle) {
             20.0
         } else {
             0.0
         };
-        (width, base + error_extra + update_extra + trim_extra)
+        (
+            width,
+            base + error_extra + update_extra + updated_extra + trim_extra,
+        )
     }
 
     fn set_input(&mut self, path: PathBuf) {
@@ -730,6 +785,7 @@ impl CompressApp {
         self.input = Some(path);
         self.trim = None;
         self.error = None;
+        self.updated = false;
         self.pending = None;
         self.screen = Screen::Idle;
     }
@@ -967,6 +1023,17 @@ impl CompressApp {
 
     fn idle_view(&self, context: &mut ViewContext<Self>) -> View {
         let mut items: Vec<View> = Vec::new();
+        if self.updated {
+            items.push(
+                InfoBar::new()
+                    .is_open(true)
+                    .severity(InfoBarSeverity::Success)
+                    .title(format!("Updated to {APP_VERSION}"))
+                    .is_closable(true)
+                    .on_closed(context.callback(|()| Message::DismissUpdated))
+                    .into(),
+            );
+        }
         if let Some(banner) = self.update_banner(context) {
             items.push(banner);
         }
@@ -1537,6 +1604,17 @@ fn format_trim_time(seconds: f64) -> String {
     format!("{minutes}:{secs:04.1}")
 }
 
+/// Starts the update; the installer or its helper reopens this app when it ends.
+fn launch_installer(msi: &Path) -> Result<(), String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
+    let app = std::env::current_exe().map_err(|error| error.to_string())?;
+    // This window is about to close; let the permission prompt and the reopened app come forward.
+    unsafe {
+        AllowSetForegroundWindow(ASFW_ANY);
+    }
+    install_update(msi, &app)
+}
+
 fn update_dest_path() -> PathBuf {
     std::env::temp_dir()
         .join("BornCompressUpdate")
@@ -1602,21 +1680,27 @@ fn show_in_folder(path: &Path) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-fn parse_startup() -> Startup {
+fn parse_startup(args: impl Iterator<Item = std::ffi::OsString>) -> Startup {
     let mut path = None;
+    let mut update = None;
     let mut fast = env_flag("BORNCOMPRESS_FAST", "BORNCODE_FAST").is_some_and(|value| value == "1");
-    for arg in std::env::args_os().skip(1) {
+    for arg in args {
+        let text = arg.to_string_lossy();
         if arg == "--fast" {
             fast = true;
-        } else if path.is_none() && !arg.to_string_lossy().starts_with("--") {
+        } else if arg == UPDATED_ARG {
+            update = Some(UpdateOutcome::Installed);
+        } else if let Some(code) = text.strip_prefix(UPDATE_FAILED_ARG) {
+            update = Some(UpdateOutcome::Failed(code.parse().unwrap_or(-1)));
+        } else if path.is_none() && !text.starts_with("--") {
             path = Some(PathBuf::from(arg));
         }
     }
-    Startup { path, fast }
+    Startup { path, fast, update }
 }
 
 fn main() {
-    let startup = parse_startup();
+    let startup = parse_startup(std::env::args_os().skip(1));
     windows_reactor::App::run_component::<CompressApp>(startup).unwrap();
 }
 
@@ -1624,6 +1708,20 @@ fn main() {
 mod tests {
     use super::*;
     use std::ffi::OsString;
+
+    #[test]
+    fn startup_reads_the_update_result() {
+        let parse = |args: &[&str]| parse_startup(args.iter().map(OsString::from));
+        assert_eq!(parse(&[]).update, None);
+        assert_eq!(parse(&["--updated"]).update, Some(UpdateOutcome::Installed));
+        assert_eq!(
+            parse(&["--update-failed=1602"]).update,
+            Some(UpdateOutcome::Failed(1602))
+        );
+        let video = parse(&["clip.mp4"]);
+        assert_eq!(video.path, Some(PathBuf::from("clip.mp4")));
+        assert_eq!(video.update, None);
+    }
 
     #[test]
     fn explorer_select_argument_quotes_only_the_path() {

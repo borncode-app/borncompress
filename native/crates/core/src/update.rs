@@ -19,6 +19,14 @@ use windows_sys::Win32::Networking::WinHttp::{
 
 pub const UPDATE_REPO: &str = "borncode-app/discord-video-compressor";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const UPDATE_HELPER: &str = "BornCompress-update.exe";
+
+/// CLI: install the MSI that follows and reopen the app that follows it on failure.
+pub const INSTALL_UPDATE_ARG: &str = "--install-update";
+/// GUI: opened by the MSI after an update (see `installer/BornCompress.wxs`).
+pub const UPDATED_ARG: &str = "--updated";
+/// GUI: opened by the helper after a failed update, followed by the msiexec exit code.
+pub const UPDATE_FAILED_ARG: &str = "--update-failed=";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UpdateInfo {
@@ -213,8 +221,7 @@ fn download_to_file(
     Ok(())
 }
 
-/// Launches the downloaded MSI (per-machine install; Windows shows the elevation prompt).
-pub fn install_update(msi_path: &Path) -> Result<(), String> {
+fn msiexec(msi_path: &Path) -> Command {
     let mut command = Command::new("msiexec.exe");
     command
         .arg("/i")
@@ -222,9 +229,53 @@ pub fn install_update(msi_path: &Path) -> Result<(), String> {
         .args(["/passive", "/norestart"])
         .creation_flags(CREATE_NO_WINDOW);
     command
-        .spawn()
+}
+
+/// Launches the downloaded MSI (per-machine install; Windows shows the elevation prompt).
+///
+/// The MSI reopens the app after a successful update. A copy of the CLI outside the install
+/// folder waits for the result and reopens `app` after a failed one.
+pub fn install_update(msi_path: &Path, app: &Path) -> Result<(), String> {
+    let helper = msi_path.with_file_name(UPDATE_HELPER);
+    let started = fs::copy(app.with_file_name("BornCompress-cli.exe"), &helper).and_then(|_| {
+        let mut command = Command::new(&helper);
+        if let Some(dir) = msi_path.parent() {
+            command.current_dir(dir);
+        }
+        command
+            .arg(INSTALL_UPDATE_ARG)
+            .arg(msi_path)
+            .arg(app)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+    });
+    // Without the helper the update still installs; only the failure message is lost.
+    started
+        .or_else(|_| msiexec(msi_path).spawn())
         .map(|_| ())
         .map_err(|error| error.to_string())
+}
+
+/// Runs the MSI to the end and reopens `app` if it failed. Returns the msiexec exit code.
+pub fn install_and_report(msi_path: &Path, app: &Path) -> i32 {
+    let code = msiexec(msi_path)
+        .status()
+        .ok()
+        .and_then(|status| status.code())
+        .unwrap_or(-1);
+    if !install_succeeded(code) {
+        let mut command = Command::new(app);
+        if let Some(dir) = app.parent() {
+            command.current_dir(dir);
+        }
+        let _ = command.arg(format!("{UPDATE_FAILED_ARG}{code}")).spawn();
+    }
+    code
+}
+
+/// 1641 and 3010 mean installed, with a restart started or needed.
+fn install_succeeded(code: i32) -> bool {
+    matches!(code, 0 | 1641 | 3010)
 }
 
 // ---------------------------------------------------------------------------
@@ -467,6 +518,17 @@ mod tests {
         assert_eq!(info.size, 42);
         assert!(parse_manifest(r#"{"version":"1.5.0"}"#).is_none());
         assert!(parse_manifest("not json").is_none());
+    }
+
+    #[test]
+    fn restart_codes_count_as_installed() {
+        for code in [0, 1641, 3010] {
+            assert!(install_succeeded(code));
+        }
+        // Cancelled, fatal error, another install running, msiexec not started.
+        for code in [1602, 1603, 1618, -1] {
+            assert!(!install_succeeded(code));
+        }
     }
 
     fn spawn_server(

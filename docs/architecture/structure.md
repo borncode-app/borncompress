@@ -37,7 +37,7 @@ Read with:
 
 ```text
 native/
-├── Cargo.toml                       # workspace version 1.5.6, release profile (thin LTO, strip)
+├── Cargo.toml                       # workspace version 1.5.7, release profile (thin LTO, strip)
 ├── package.ps1                      # cargo build --release + lean dist\
 └── crates/
     ├── core/                        # borncompress-core (library)
@@ -89,8 +89,9 @@ native/
   FFmpeg command gets `-ss`/`-t` and the bitrate/warning use the selected duration.
 - **Update**: on `create`, a background thread calls `check_for_update(APP_VERSION)`. A newer
   release shows `UpdateState::Available`; `InstallUpdate` downloads via WinHTTP to
-  `%TEMP%\BornCompressUpdate\BornCompress-Setup.msi`, verifies SHA-256, then `install_update` spawns
-  `msiexec /i … /passive /norestart` and the window closes.
+  `%TEMP%\BornCompressUpdate\BornCompress-Setup.msi`, verifies SHA-256, then `install_update` starts a
+  copy of the CLI that runs `msiexec /i … /passive /norestart`, and the window closes. The MSI (success) or
+  the CLI copy (failure) reopens the app; `Startup.update` carries the result.
 - **Cancellation**: `CancelFlag` is an `Arc<AtomicBool>` watched by a helper thread in `run_ffmpeg`;
   it kills the child and the worker removes the partial output before emitting `Cancelled`.
 - **Window close**: `CompressApp::drop` marks the flag and joins the compression worker (which

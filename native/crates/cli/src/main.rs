@@ -2,9 +2,10 @@ use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use borncompress_core::{
-    CancelFlag, EncodeJob, EncodeOptions, MAX_WARN_DURATION_SECONDS, MIN_VIDEO_BITRATE_KBPS,
-    RunOutcome, copy_or_remux, default_output_path, detect_h264_encoder, env_flag, find_ffmpeg,
-    format_duration, get_video_duration, remove_partial_output, same_file_path, should_copy_source,
+    CancelFlag, EncodeJob, EncodeOptions, INSTALL_UPDATE_ARG, MAX_WARN_DURATION_SECONDS,
+    MIN_VIDEO_BITRATE_KBPS, RunOutcome, copy_or_remux, default_output_path, detect_h264_encoder,
+    env_flag, find_ffmpeg, format_duration, get_video_duration, install_and_report,
+    remove_partial_output, same_file_path, should_copy_source,
 };
 
 struct Args {
@@ -75,6 +76,14 @@ fn confirm_long_video(duration: f64, yes: bool) -> bool {
 }
 
 fn main() {
+    // Started by the app's updater, not by people, so it is not in the usage text.
+    let mut raw = std::env::args_os().skip(1);
+    if raw.next().is_some_and(|arg| arg == INSTALL_UPDATE_ARG) {
+        let (Some(msi), Some(app)) = (raw.next(), raw.next()) else {
+            std::process::exit(1);
+        };
+        std::process::exit(install_and_report(Path::new(&msi), Path::new(&app)));
+    }
     let args = parse_args(std::env::args_os().skip(1));
     if args.version {
         println!("BornCompress {}", env!("CARGO_PKG_VERSION"));

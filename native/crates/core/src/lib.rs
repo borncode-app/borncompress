@@ -14,7 +14,10 @@ use std::time::{Duration, Instant};
 
 pub mod update;
 
-pub use update::{UpdateInfo, check_for_update, download_update, install_update};
+pub use update::{
+    INSTALL_UPDATE_ARG, UPDATE_FAILED_ARG, UPDATED_ARG, UpdateInfo, check_for_update,
+    download_update, install_and_report, install_update,
+};
 
 /// Hard output limit: 19 MB, under Discord's 20 MB free upload limit.
 pub const MAX_OUTPUT_BYTES: u64 = 19_000_000;

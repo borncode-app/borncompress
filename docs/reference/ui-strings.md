@@ -8,7 +8,7 @@
 ## Context Snapshot
 
 - All user-facing strings are English (see `.claude/rules/ui-language.md`)
-- Brand name: **BornCompress**; window title: **BornCompress**; version 1.5.6
+- Brand name: **BornCompress**; window title: **BornCompress**; version 1.5.7
 - Output files use `{name}_compressed_19mb.mp4`
 - Copy is deliberately minimal: no helper paragraphs, no status prefixes, no success dialogs,
   no explanation of internal copy/remux behavior
@@ -18,6 +18,7 @@
 | String | Where | Context |
 | --- | --- | --- |
 | `BornCompress` | `window_frame` | Window title |
+| `v{version}` | Bottom left, except Trim | e.g. `v1.5.7` |
 | `Drop a video here` | Empty state | Drop affordance (drop works anywhere in the window) |
 | `Choose video` | Empty state button | Opens the video picker |
 | `Video` | Selected state label | Source row |
@@ -72,6 +73,9 @@
 | `Couldn't install the update` | Error InfoBar title |
 | `Check your connection, or download the installer from GitHub.` | Error InfoBar message |
 | `Details` | Expander header for the raw error |
+| `Updated to {version}` | Success InfoBar after the installer reopens the app |
+| `Couldn't install the update` / `Try again, or download the installer from GitHub.` | Error InfoBar after setup failed or permission was refused |
+| `Windows Installer error {code}` | `Details` of that error |
 
 ## Errors (`InfoBar` title / message; raw details under `Details`)
 

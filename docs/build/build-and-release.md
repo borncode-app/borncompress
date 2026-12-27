@@ -43,7 +43,7 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
   - `ffmpeg.exe` only (no `ffprobe.exe`)
 - Excludes `*.pdb`, `*.d`, `*.rlib`, `fake-ffmpeg.exe`, `encode-bench.exe` and other `.exe` files.
 - Current output: **39 files, ~163.6 MB** (FFmpeg 9.1 is ~105.5 MiB; runtime + apps ~58 MB).
-- `native\crates\gui\build.rs` embeds the BornCompress icon and version (`1.5.6.0`, read from
+- `native\crates\gui\build.rs` embeds the BornCompress icon and version (`1.5.7.0`, read from
   `CARGO_PKG_VERSION`) via `rc.exe`; warns and skips if `rc.exe` is absent.
 
 ## 3. Build the MSI (`installer\build-msi.ps1`)
@@ -52,7 +52,7 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
 .\installer\build-msi.ps1
 ```
 
-- Reads the version from `native\Cargo.toml` (`1.5.6`) or takes `-Version`.
+- Reads the version from `native\Cargo.toml` (`1.5.7`) or takes `-Version`.
 - Calls `native\package.ps1` if `dist\BornCompress.exe` is missing (`-SkipPackage` to forbid).
 - Downloads WiX Toolset 3.11 binaries to `installer\.tools\wix311` on first use (pinned SHA-256
   `2C1888D5D1DBA377FC7FA14444CF556963747FF9A0A289A3599CF09DA03B9E2E`).
@@ -96,6 +96,8 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
     their timestamps look edited, which happens after any remove-and-reinstall, and never replaces a
     runtime DLL with an older one
   - `AllowSameVersionUpgrades`: a rebuilt MSI with the same version replaces the installed copy
+  - `ReopenApp` runs last, after an upgrade with `/passive` (`UILevel = 3`), and starts
+    `BornCompress.exe --updated`. The full installer has its own `Open BornCompress` button
   - `MSIFASTINSTALL=3`: no restore point, so a fresh install takes about 2 s instead of 10 s
 - Light suppresses `ICE38`, `ICE40` (`REINSTALLMODE` is set on purpose), `ICE91`, `ICE61`; `ICE64` is NOT suppressed - directories are listed in
   `RemoveFolder`.
@@ -127,14 +129,15 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
    built/signed with a fresh self-signed cert each run.
 4. Generate `installer\out\latest.json`:
    ```json
-   {"version":"1.5.6","tag":"v1.5.6","msi_url":"https://github.com/borncode-app/discord-video-compressor/releases/download/v1.5.6/BornCompress-Setup.msi","sha256":"…","size":47800000}
+   {"version":"1.5.7","tag":"v1.5.7","msi_url":"https://github.com/borncode-app/discord-video-compressor/releases/download/v1.5.7/BornCompress-Setup.msi","sha256":"…","size":47800000}
    ```
 5. Create the GitHub Release if missing (`gh release create`, generated notes) and upload
    `BornCompress-Setup.msi` + `latest.json` (`gh release upload --clobber`).
 
 The app checks `https://api.github.com/repos/borncode-app/discord-video-compressor/releases/latest`
 on launch, reads the `latest.json` asset (falls back to tag + any `.msi` asset), compares versions,
-downloads and SHA-256-verifies the MSI, runs `msiexec /i <msi> /passive /norestart`, and closes. Because
+downloads and SHA-256-verifies the MSI, runs `msiexec /i <msi> /passive /norestart` through a helper, and closes. The MSI reopens the app after a
+successful update; the helper reopens it after a failed one. Because
 the MSI is per-machine, Windows shows the administrator permission prompt for the update.
 
 Release steps for maintainers:
@@ -144,8 +147,8 @@ Release steps for maintainers:
 # 1. git fetch --tags; the new version follows the newest published tag, not the local files
 # 2. bump native/Cargo.toml, shell_extension/AppxManifest.xml, AGENTS.md and CLAUDE.md
 # 3. record the version under Versioning below and in a decisions.md heading ending in (X.Y.Z)
-git commit -am "chore: release v1.5.6"
-git tag v1.5.6
+git commit -am "chore: release v1.5.7"
+git tag v1.5.7
 git push origin main --tags
 ```
 
@@ -169,7 +172,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
   On click it runs `BornCompress.exe "<file>"`, which opens the Trim screen for that clip.
 - The extension starts the app through the desktop Explorer (`LaunchFromExplorer`), because children of
   the packaged COM surrogate inherit its package identity and get a gray placeholder taskbar icon.
-- `AppxManifest.xml` version is `1.5.6.0`; bump it with each release. Built artifacts
+- `AppxManifest.xml` version is `1.5.7.0`; bump it with each release. Built artifacts
   (`staging/`, `.msix`, `mapping.txt`, certs) are gitignored.
 - The installed helpers under `shell\` are `register-shell.ps1`, `unregister-shell.ps1`,
   `trust-shell.ps1`, `untrust-shell.ps1` (deferred custom actions) and `remove-per-user.ps1`.
@@ -201,6 +204,9 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 
 ## Versioning
 
+`1.5.7` - The app reopens after an update and shows `Updated to X.Y.Z`, or `Couldn't install the update` if
+setup failed or permission was refused (failures show from the next update on). The main window shows the
+version at the bottom left.
 `1.5.6` - Updates install over the old version and roll back to it on failure, instead of uninstalling it
 first. Every file is always replaced. Certificates of earlier builds are removed.
 `1.5.5` - Results never exceed 19 MB: anything larger is compressed again. NVENC lands closer to the
