@@ -13,7 +13,8 @@
              Platform="x64"
              Description="BornCompress — compress videos to ~19MB for Discord"
              Comments="MIT licensed" />
-    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of BornCompress is already installed." />
+    <!-- Update in place: write the new files, then remove the old product, all in one transaction that rolls back. -->
+    <MajorUpgrade Schedule="afterInstallExecute" AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of BornCompress is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <Icon Id="AppIcon.ico" SourceFile="$(var.IconFile)" />
@@ -22,6 +23,8 @@
     <Property Id="ARPNOREPAIR" Value="1" />
     <!-- No restore point and file costing only: setup starts copying sooner. -->
     <Property Id="MSIFASTINSTALL" Value="3" />
+    <!-- Always write every file. By default MSI skips unversioned files such as ffmpeg.exe when it thinks the user edited them. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
 
     <!-- Trust the package signer machine-wide (elevated), then register the packaged command for the user. -->
     <CustomAction Id="TrustShell"
@@ -103,10 +106,12 @@
     </Feature>
 
     <InstallExecuteSequence>
-      <Custom Action="UnregisterShell" Before="RemoveFiles">REMOVE~="ALL"</Custom>
-      <Custom Action="UntrustShell" After="UnregisterShell">REMOVE~="ALL"</Custom>
-      <Custom Action="TrustShell" After="InstallFiles">NOT (REMOVE~="ALL")</Custom>
-      <Custom Action="RegisterShell" After="WriteRegistryValues">NOT (REMOVE~="ALL")</Custom>
+      <!-- An upgrade keeps the menu until the new version replaces it. -->
+      <Custom Action="UnregisterShell" Before="RemoveFiles">REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="UntrustShell" After="UnregisterShell">REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <!-- 1.5.5 and older remove the menu and certificate even when upgraded, so register after they are gone. -->
+      <Custom Action="TrustShell" After="RemoveExistingProducts">NOT (REMOVE~="ALL")</Custom>
+      <Custom Action="RegisterShell" After="TrustShell">NOT (REMOVE~="ALL")</Custom>
       <Custom Action="RemovePerUser" After="InstallFinalize">NOT (REMOVE~="ALL")</Custom>
     </InstallExecuteSequence>
 

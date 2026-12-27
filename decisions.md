@@ -5,6 +5,11 @@
 
 ---
 
+## 2026-12-27: Updates install in place and roll back (1.5.6)
+
+- **Decision**: `MajorUpgrade` runs `afterInstallExecute`: new files are written over the old version, then the old product is removed, in one transaction. `REINSTALLMODE=amus` writes every file. The menu is registered after the old product is gone, and `trust-shell.ps1` removes certificates of earlier builds. Every update uses this path; there is no separate full-uninstall mode.
+- **Why**: The WiX default removes the old version before the transaction starts. A 1.5.5 build made to fail while copying left the machine with no app. Writing only changed files was tried first, but MSI skipped files it considered user-edited, and `ffmpeg.exe` is exposed to the same rule. A per-release full-uninstall switch was rejected because users can skip that release.
+- **Impact**: A failed update keeps the old version working. An update took 5 to 7 s in testing and the download size is unchanged. 1.5.5 and older remove their own menu when upgraded, so a failure in the last step over them leaves the new menu package. Version 1.5.6.
 ## 2026-12-27: 19 MB hard limit and release hooks (1.5.5)
 
 - **Decision**: `EncodeJob::run` checks every result against 19,000,000 bytes. A larger one is encoded again: NVENC falls back to x264, then x264 lowers its bitrate, up to 4 attempts. The bitrate target goes from 18.2 to 17.5, the copy limit from 19.5 MiB to 19 MB, and NVENC uses `-multipass fullres`. Tracked hooks in `.githooks` run `scripts/check-release.ps1`.

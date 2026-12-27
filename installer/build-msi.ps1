@@ -139,7 +139,7 @@ if ($LASTEXITCODE -ne 0) { throw "candle failed for Ui.wxs" }
 
 $msiPath = Join-Path $outDir "BornCompress-Setup.msi"
 Write-Host "Linking $msiPath ..."
-& $light -nologo -ext $wixUi -cultures:en-us -sice:ICE38 -sice:ICE91 -sice:ICE61 -out $msiPath $productWixobj $filesWixobj $uiWixobj
+& $light -nologo -ext $wixUi -cultures:en-us -sice:ICE38 -sice:ICE40 -sice:ICE91 -sice:ICE61 -out $msiPath $productWixobj $filesWixobj $uiWixobj
 if ($LASTEXITCODE -ne 0) { throw "light failed" }
 
 $size = (Get-Item $msiPath).Length

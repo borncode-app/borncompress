@@ -43,7 +43,7 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
   - `ffmpeg.exe` only (no `ffprobe.exe`)
 - Excludes `*.pdb`, `*.d`, `*.rlib`, `fake-ffmpeg.exe`, `encode-bench.exe` and other `.exe` files.
 - Current output: **39 files, ~163.6 MB** (FFmpeg 9.1 is ~105.5 MiB; runtime + apps ~58 MB).
-- `native\crates\gui\build.rs` embeds the BornCompress icon and version (`1.5.5.0`, read from
+- `native\crates\gui\build.rs` embeds the BornCompress icon and version (`1.5.6.0`, read from
   `CARGO_PKG_VERSION`) via `rc.exe`; warns and skips if `rc.exe` is absent.
 
 ## 3. Build the MSI (`installer\build-msi.ps1`)
@@ -52,7 +52,7 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
 .\installer\build-msi.ps1
 ```
 
-- Reads the version from `native\Cargo.toml` (`1.5.5`) or takes `-Version`.
+- Reads the version from `native\Cargo.toml` (`1.5.6`) or takes `-Version`.
 - Calls `native\package.ps1` if `dist\BornCompress.exe` is missing (`-SkipPackage` to forbid).
 - Downloads WiX Toolset 3.11 binaries to `installer\.tools\wix311` on first use (pinned SHA-256
   `2C1888D5D1DBA377FC7FA14444CF556963747FF9A0A289A3599CF09DA03B9E2E`).
@@ -75,29 +75,40 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
     the installer maintenance page)
   - `HKLM\Software\BornCompress\InstallDir`; `FindAppExe()` checks it before HKCU and falls back to
     `%LOCALAPPDATA%\BornCompress\BornCompress.exe`, then `C:\Program Files\BornCompress\BornCompress.exe`
-  - custom actions after files/registry are in place:
+  - custom actions after the files are written and any older version is removed:
     - `TrustShell` (deferred, no impersonation/SYSTEM): `certutil -f -addstore TrustedPeople` for
-      `BornCompressShell.cer` in the machine TrustedPeople store
+      `BornCompressShell.cer` in the machine TrustedPeople store, then drops certificates of earlier builds
     - `RegisterShell` (deferred, impersonated user): removes an old package, runs
       `Add-AppxPackage -Path <msix> -ExternalLocation "C:\Program Files\BornCompress"`, and removes
       the old HKCU menu-key fallback
     - `RemovePerUser` (immediate, user, not waited on, after `InstallFinalize`): uninstalls per-user
       1.4.1 and older, which `MajorUpgrade` skips, then deletes shortcuts that pointed at that copy
     - uninstall runs `UnregisterShell` (`Remove-AppxPackage`) then `UntrustShell`
-      (`certutil -delstore TrustedPeople <thumbprint>`)
+      (`certutil -delstore TrustedPeople <thumbprint>`); both are skipped when a newer version is upgrading
   - `RemoveFolder` entries for the install dir and every subfolder so uninstall leaves nothing
   - removes old HKCU `*` menu keys on install
   - installer UI: own dialogs in `installer\Ui.wxs` over `installer\assets\hero.bmp`; rerun
     `installer\make-art.ps1` if the logo changes
+  - `MajorUpgrade Schedule="afterInstallExecute"`: an update writes the new files over the old ones and then
+    removes the old product, in one transaction. A failure restores the old version. The WiX default removes
+    the old version before the transaction starts, so a failure left no app at all
+  - `REINSTALLMODE=amus`: writes every file. The default skips unversioned files such as `ffmpeg.exe` when
+    their timestamps look edited, which happens after any remove-and-reinstall, and never replaces a
+    runtime DLL with an older one
   - `AllowSameVersionUpgrades`: a rebuilt MSI with the same version replaces the installed copy
   - `MSIFASTINSTALL=3`: no restore point, so a fresh install takes about 2 s instead of 10 s
-- Light suppresses `ICE38`, `ICE91`, `ICE61`; `ICE64` is NOT suppressed - directories are listed in
+- Light suppresses `ICE38`, `ICE40` (`REINSTALLMODE` is set on purpose), `ICE91`, `ICE61`; `ICE64` is NOT suppressed - directories are listed in
   `RemoveFolder`.
 - Verified (elevated `msiexec /i ... /passive`, UAC accepted):
   - installs 47 files to `C:\Program Files\BornCompress`, creates Public Desktop + All Users Start
     Menu shortcuts, trusts the package cert in `LocalMachine\TrustedPeople`, registers sparse
-    package `1.5.5.0`, and the Windows 11 right-click menu shows **Compress to ~19MB**
+    package `1.5.6.0`, and the Windows 11 right-click menu shows **Compress to ~19MB**
   - upgrading over a per-user 1.4.1 install leaves one copy, one set of shortcuts and one uninstall entry
+  - 1.5.5 to 1.5.6, 1.4.2 to 1.5.6 and 1.5.6 to a newer build: all 47 files match the new build, with one
+    uninstall entry, one certificate, working shortcuts and menu, and settings kept
+  - a failure while copying or at the very end restores every file, the menu and the certificate. Exception:
+    1.5.5 and older remove their own menu when upgraded, so a failure in the last step over them restores the
+    app but leaves the new menu package
   - uninstall removes app folder, shortcuts, package, certificate and registry keys
   - `msiexec /a` extracts the staged file list (no ffprobe, no extra executables, only `en-us` locale)
 - MSI size is dominated by `ffmpeg.exe`; `ffprobe.exe` (another ~98 MB) and 85 unused locale folders
@@ -116,7 +127,7 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
    built/signed with a fresh self-signed cert each run.
 4. Generate `installer\out\latest.json`:
    ```json
-   {"version":"1.5.5","tag":"v1.5.5","msi_url":"https://github.com/borncode-app/discord-video-compressor/releases/download/v1.5.5/BornCompress-Setup.msi","sha256":"…","size":47800000}
+   {"version":"1.5.6","tag":"v1.5.6","msi_url":"https://github.com/borncode-app/discord-video-compressor/releases/download/v1.5.6/BornCompress-Setup.msi","sha256":"…","size":47800000}
    ```
 5. Create the GitHub Release if missing (`gh release create`, generated notes) and upload
    `BornCompress-Setup.msi` + `latest.json` (`gh release upload --clobber`).
@@ -133,8 +144,8 @@ Release steps for maintainers:
 # 1. git fetch --tags; the new version follows the newest published tag, not the local files
 # 2. bump native/Cargo.toml, shell_extension/AppxManifest.xml, AGENTS.md and CLAUDE.md
 # 3. record the version under Versioning below and in a decisions.md heading ending in (X.Y.Z)
-git commit -am "chore: release v1.5.5"
-git tag v1.5.5
+git commit -am "chore: release v1.5.6"
+git tag v1.5.6
 git push origin main --tags
 ```
 
@@ -158,7 +169,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
   On click it runs `BornCompress.exe "<file>"`, which opens the Trim screen for that clip.
 - The extension starts the app through the desktop Explorer (`LaunchFromExplorer`), because children of
   the packaged COM surrogate inherit its package identity and get a gray placeholder taskbar icon.
-- `AppxManifest.xml` version is `1.5.5.0`; bump it with each release. Built artifacts
+- `AppxManifest.xml` version is `1.5.6.0`; bump it with each release. Built artifacts
   (`staging/`, `.msix`, `mapping.txt`, certs) are gitignored.
 - The installed helpers under `shell\` are `register-shell.ps1`, `unregister-shell.ps1`,
   `trust-shell.ps1`, `untrust-shell.ps1` (deferred custom actions) and `remove-per-user.ps1`.
@@ -190,6 +201,8 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 
 ## Versioning
 
+`1.5.6` - Updates install over the old version and roll back to it on failure, instead of uninstalling it
+first. Every file is always replaced. Certificates of earlier builds are removed.
 `1.5.5` - Results never exceed 19 MB: anything larger is compressed again. NVENC lands closer to the
 target (`-multipass fullres`). Copy limit is 19 MB, down from 19.5 MiB. Release hooks check the version.
 

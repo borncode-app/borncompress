@@ -8,3 +8,9 @@ if (-not (Test-Path -LiteralPath $cerPath)) { throw "Missing $cerPath" }
 
 & $certutil -f -addstore TrustedPeople $cerPath | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not trust the BornCompress shell package certificate." }
+
+# Every build has its own signer; stop trusting the ones from earlier versions.
+$current = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($cerPath)
+Get-ChildItem Cert:\LocalMachine\TrustedPeople |
+    Where-Object { $_.Subject -eq $current.Subject -and $_.Thumbprint -ne $current.Thumbprint } |
+    ForEach-Object { & $certutil -delstore TrustedPeople $_.Thumbprint | Out-Null }
