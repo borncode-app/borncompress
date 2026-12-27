@@ -46,7 +46,7 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
 - `.cargo\config.toml` links the C runtime statically (`+crt-static`), because Windows does not ship
   `VCRUNTIME140.dll` and the MSI does not install it. `package.ps1` stops if an exe still needs it. Cargo
   reads this file from the current directory upwards, so build from inside the repository.
-- `native\crates\gui\build.rs` embeds the BornCompress icon and version (`1.5.9.0`, read from
+- `native\crates\gui\build.rs` embeds the BornCompress icon and version (`1.5.10.0`, read from
   `CARGO_PKG_VERSION`) via `rc.exe`; warns and skips if `rc.exe` is absent.
 
 ## 3. Build the MSI (`installer\build-msi.ps1`)
@@ -55,7 +55,7 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
 .\installer\build-msi.ps1
 ```
 
-- Reads the version from `native\Cargo.toml` (`1.5.9`) or takes `-Version`.
+- Reads the version from `native\Cargo.toml` (`1.5.10`) or takes `-Version`.
 - Calls `native\package.ps1` if `dist\BornCompress.exe` is missing (`-SkipPackage` to forbid).
 - Downloads WiX Toolset 3.11 binaries to `installer\.tools\wix311` on first use (pinned SHA-256
   `2C1888D5D1DBA377FC7FA14444CF556963747FF9A0A289A3599CF09DA03B9E2E`).
@@ -135,13 +135,13 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
    built/signed with a fresh self-signed cert each run.
 4. Generate `installer\out\latest.json`:
    ```json
-   {"version":"1.5.9","tag":"v1.5.9","msi_url":"https://github.com/borncode-app/discord-video-compressor/releases/download/v1.5.9/BornCompress-Setup.msi","sha256":"…","size":47800000}
+   {"version":"1.5.10","tag":"v1.5.10","msi_url":"https://github.com/borncode-app/borncompress/releases/download/v1.5.10/BornCompress-Setup.msi","sha256":"…","size":47800000}
    ```
 5. Create the GitHub Release if missing (`gh release create`, generated notes) and upload
    `BornCompress-Setup.msi` + `latest.json` (`gh release upload --clobber`).
 
-The app checks `https://api.github.com/repos/borncode-app/discord-video-compressor/releases/latest`
-on launch, reads the `latest.json` asset (falls back to tag + any `.msi` asset), compares versions,
+The app reads `https://github.com/borncode-app/borncompress/releases/latest/download/latest.json`
+on launch (falls back to the release API: `latest.json`, then tag + any `.msi` asset), compares versions,
 downloads and SHA-256-verifies the MSI, runs `msiexec /i <msi> /passive /norestart` through a helper, and closes. The MSI reopens the app after a
 successful update; the helper reopens it after a failed one. Because
 the MSI is per-machine, Windows shows the administrator permission prompt for the update.
@@ -153,8 +153,8 @@ Release steps for maintainers:
 # 1. git fetch --tags; the new version follows the newest published tag, not the local files
 # 2. bump native/Cargo.toml, shell_extension/AppxManifest.xml, AGENTS.md and CLAUDE.md
 # 3. record the version under Versioning below and in a decisions.md heading ending in (X.Y.Z)
-git commit -am "chore: release v1.5.9"
-git tag v1.5.9
+git commit -am "chore: release v1.5.10"
+git tag v1.5.10
 git push origin main --tags
 ```
 
@@ -178,7 +178,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
   On click it runs `BornCompress.exe "<file>"`, which opens the Trim screen for that clip.
 - The extension starts the app through the desktop Explorer (`LaunchFromExplorer`), because children of
   the packaged COM surrogate inherit its package identity and get a gray placeholder taskbar icon.
-- `AppxManifest.xml` version is `1.5.9.0`; bump it with each release. Built artifacts
+- `AppxManifest.xml` version is `1.5.10.0`; bump it with each release. Built artifacts
   (`staging/`, `.msix`, `mapping.txt`, certs) are gitignored.
 - The installed helpers under `shell\` are `register-shell.ps1`, `unregister-shell.ps1`,
   `trust-shell.ps1`, `untrust-shell.ps1` (deferred custom actions) and `remove-per-user.ps1`.
@@ -210,6 +210,9 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 
 ## Versioning
 
+`1.5.10` - The GitHub repository is now `borncode-app/borncompress`; the app's link, star count and update check use
+the new name. Versions up to 1.5.9 reach it through GitHub's redirect. The update check reads `latest.json`
+directly, so it still works when the IP address has used up its 60 GitHub API requests an hour.
 `1.5.9` - `Copy` on the Done screen puts the video on the clipboard for pasting into Discord. `Same folder as the video` saves next to the original instead of the remembered folder.
 `1.5.8` - The main window links to the GitHub repository and shows its star count at the bottom right.
 Includes everything from 1.5.7.

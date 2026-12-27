@@ -8,7 +8,7 @@
 
 A native Windows app built with Rust and WinUI 3.
 
-[Download](https://github.com/borncode-app/discord-video-compressor/releases/latest/download/BornCompress-Setup.msi) · [Install](#install) · [Use](#use) · [Command line](#command-line) · [Build](#build)
+[Download](https://github.com/borncode-app/borncompress/releases/latest/download/BornCompress-Setup.msi) · [Install](#install) · [Use](#use) · [Command line](#command-line) · [Build](#build)
 
 <img src="docs/demo/app-trim.png" width="760" alt="Trimming a two-minute video down to ten seconds">
 
@@ -16,7 +16,7 @@ A native Windows app built with Rust and WinUI 3.
 
 ## Install
 
-Download [`BornCompress-Setup.msi`](https://github.com/borncode-app/discord-video-compressor/releases/latest/download/BornCompress-Setup.msi)
+Download [`BornCompress-Setup.msi`](https://github.com/borncode-app/borncompress/releases/latest/download/BornCompress-Setup.msi)
 and open it. It installs to `C:\Program Files\BornCompress` (Windows asks for administrator permission
 once), includes FFmpeg, and adds the right-click command.
 
@@ -185,7 +185,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
    wrong or unrecorded version.
 2. Set the version in `native/Cargo.toml` and record it in the
    [release notes](docs/build/build-and-release.md#versioning) and `decisions.md`.
-3. Push a matching tag, such as `v1.5.9`.
+3. Push a matching tag, such as `v1.5.10`.
 
 The [release workflow](.github/workflows/release.yml) tests, builds and publishes the installer with
 the `latest.json` file that the app's update check reads.
@@ -195,3 +195,5 @@ More detail is in the [documentation](docs/_index.md) and the [design guide](DES
 ## License
 
 [MIT](LICENSE)
+
+BornCompress is not affiliated with or endorsed by Discord Inc. Discord is a trademark of Discord Inc.

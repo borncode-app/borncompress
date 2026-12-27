@@ -19,7 +19,7 @@
 
     <Icon Id="AppIcon.ico" SourceFile="$(var.IconFile)" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/borncode-app/discord-video-compressor" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/borncode-app/borncompress" />
     <Property Id="ARPNOREPAIR" Value="1" />
     <!-- No restore point and file costing only: setup starts copying sooner. -->
     <Property Id="MSIFASTINSTALL" Value="3" />

@@ -45,7 +45,7 @@ Releases for updates on launch.
 - Rust workspace in `native/`: `core` (library), `gui` (`BornCompress.exe`), `cli` (`BornCompress-cli.exe`), `bench` (`encode-bench.exe`)
 - English-only UI; copy is trimmed to avoid botsplaining (see [[DESIGN]])
 - Windows target (WinUI 3 + self-contained Windows App Runtime beside the exe)
-- Fix version `1.5.9` in `native/Cargo.toml`; tag `v1.5.9` triggers `.github/workflows/release.yml`
+- Fix version `1.5.10` in `native/Cargo.toml`; tag `v1.5.10` triggers `.github/workflows/release.yml`
 - FFmpeg is the only bundled media binary; `ffprobe` was removed
 - Output is H.264 video + AAC audio in MP4
 
@@ -64,7 +64,7 @@ Read with:
 
 | Source | Link |
 |--------|------|
-| GitHub Issues | https://github.com/borncode-app/discord-video-compressor/issues |
+| GitHub Issues | https://github.com/borncode-app/borncompress/issues |
 | FFmpeg Docs | https://ffmpeg.org/documentation.html |
 | windows-reactor Docs | https://docs.rs/windows-reactor |
 | WiX Toolset Docs | https://wixtoolset.org/docs/ |
@@ -80,7 +80,7 @@ Read with:
 
 - Author: Piyabordee
 - AI-Assisted Development: 100% developed with AI assistance (Author designed logic, AI implemented code)
-- First Release: v1.0.0 (current: v1.5.9, 19MB-only target, remembered Save-to folder, remembered Trim volume, context-menu launches through Explorer)
+- First Release: v1.0.0 (current: v1.5.10, 19MB-only target, remembered Save-to folder, remembered Trim volume, context-menu launches through Explorer)
 
 ---
 

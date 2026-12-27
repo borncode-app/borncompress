@@ -37,7 +37,7 @@ Read with:
 
 ```text
 native/
-├── Cargo.toml                       # workspace version 1.5.9, release profile (thin LTO, strip)
+├── Cargo.toml                       # workspace version 1.5.10, release profile (thin LTO, strip)
 ├── package.ps1                      # cargo build --release + lean dist\
 └── crates/
     ├── core/                        # borncompress-core (library)
@@ -52,7 +52,7 @@ native/
     │   │   ├── should_copy_source, default_output_path, load_default_output_dir / remember_output_dir, load_save_beside_video / remember_save_beside_video, TrimVolume, load_trim_volume / remember_trim_volume, copy_or_remux, remove_partial_output
     │   │   ├── EncodeJob, CancelFlag, run_ffmpeg, extract_frame
     │   │   └── env_flag (BORNCOMPRESS_* with legacy BORNCODE_* fallback)
-    │   ├── src/update.rs            # GitHub latest-release check, latest.json, WinHTTP download, SHA-256, msiexec
+    │   ├── src/update.rs            # latest.json check, release API fallback, WinHTTP download, SHA-256, msiexec
     │   └── tests/                   # cases.jsonl (43 parser cases), runner.rs, bin/fake_ffmpeg.rs
     ├── gui/                         # borncompress-gui -> BornCompress.exe
     │   ├── build.rs                 # self-contained runtime + rc.exe icon/version from CARGO_PKG_VERSION

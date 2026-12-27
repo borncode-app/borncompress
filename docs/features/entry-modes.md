@@ -53,7 +53,7 @@ which prefills the file and opens the Trim screen. Auto-update runs once when th
 
 **Triggered by:** `BornCompress-cli.exe <path> [--fast] [--yes]`.
 
-1. `--help` prints usage (exit 1 without a path); `--version` prints `BornCompress 1.5.9`.
+1. `--help` prints usage (exit 1 without a path); `--version` prints `BornCompress 1.5.10`.
 2. Find FFmpeg; missing → `FFmpeg not found`, exit 1.
 3. Default output `{stem}_compressed_19mb.mp4` next to the input.
 4. Full-length file ≤ 19 MB and copy/remux succeeds → `OK (copied, no re-encode): …`, exit 0.
@@ -85,8 +85,10 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
 ## Auto-update (launch only)
 
 - Triggered once in `CompressApp::create`; never polled periodically and not run by the CLI.
-- Request: `GET https://api.github.com/repos/borncode-app/discord-video-compressor/releases/latest`
-  with `User-Agent: BornCompress/1.5.9`, then the release asset `latest.json`.
+- Request: `GET https://github.com/borncode-app/borncompress/releases/latest/download/latest.json`
+  with `User-Agent: BornCompress/1.5.10`. This is a plain download, so it doesn't use the API limit.
+- If `latest.json` can't be read: `GET https://api.github.com/repos/borncode-app/borncompress/releases/latest`,
+  then its `latest.json` or `.msi` asset.
 - If the manifest `version` is newer than `CARGO_PKG_VERSION`: banner `Version X.Y.Z is available`
   with `Install update` and `Later`.
 - `Install update` downloads `msi_url` via WinHTTP to `%TEMP%\BornCompressUpdate\BornCompress-Setup.msi`,
@@ -101,10 +103,10 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
   shows `Couldn't install the update` with the code under `Details`. Exit codes 0, 1641 and 3010 are success.
 - In both cases the app raises its window once, without taking the focus: Windows leaves a window opened by a
   background process behind the current one.
-- Offline, rate-limited, draft/prerelease, or no manifest: silently ignored.
-- The star count of the GitHub link uses `GET https://api.github.com/repos/borncode-app/discord-video-compressor`,
-  at most every 6 hours. GitHub allows 60 anonymous requests an hour per IP address, shared with the update check.
-- `BORNCOMPRESS_UPDATE_FEED` overrides the release API URL for QA/testing.
+- Offline, draft/prerelease, or neither source readable: silently ignored.
+- The star count of the GitHub link uses `GET https://api.github.com/repos/borncode-app/borncompress`,
+  at most every 6 hours. GitHub allows 60 anonymous requests an hour per IP address, shared with the update check's fallback.
+- `BORNCOMPRESS_UPDATE_FEED` overrides the `latest.json` URL for QA/testing and turns the API fallback off.
 
 ## File Selection
 

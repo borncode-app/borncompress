@@ -17,7 +17,7 @@ use windows_sys::Win32::Networking::WinHttp::{
     WinHttpSendRequest, WinHttpSetTimeouts,
 };
 
-pub const UPDATE_REPO: &str = "borncode-app/discord-video-compressor";
+pub const UPDATE_REPO: &str = "borncode-app/borncompress";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const UPDATE_HELPER: &str = "BornCompress-update.exe";
 
@@ -34,6 +34,12 @@ pub struct UpdateInfo {
     pub msi_url: String,
     pub sha256: String,
     pub size: u64,
+}
+
+/// The newest release's manifest. A plain download, so it doesn't count toward the API limit of
+/// 60 requests an hour per IP address.
+fn latest_manifest_url() -> String {
+    format!("https://github.com/{UPDATE_REPO}/releases/latest/download/latest.json")
 }
 
 pub fn github_latest_release_url() -> String {
@@ -64,9 +70,30 @@ pub fn format_count(count: u64) -> String {
 
 /// Checks the newest GitHub release once; returns `Some` only when it is newer.
 pub fn check_for_update(current_version: &str) -> Option<UpdateInfo> {
-    let feed =
-        std::env::var("BORNCOMPRESS_UPDATE_FEED").unwrap_or_else(|_| github_latest_release_url());
-    check_for_update_from_url(&feed, current_version)
+    match std::env::var("BORNCOMPRESS_UPDATE_FEED") {
+        Ok(manifest_url) => check_for_update_from(&manifest_url, None, current_version),
+        Err(_) => check_for_update_from(
+            &latest_manifest_url(),
+            Some(&github_latest_release_url()),
+            current_version,
+        ),
+    }
+}
+
+/// Asks the release API only when the manifest can't be read, such as while a new release is
+/// still uploading its files.
+fn check_for_update_from(
+    manifest_url: &str,
+    api_url: Option<&str>,
+    current_version: &str,
+) -> Option<UpdateInfo> {
+    let manifest = http_get_string(manifest_url, 128 * 1024)
+        .ok()
+        .and_then(|body| parse_manifest(&body));
+    match manifest {
+        Some(info) => is_newer_version(&info.version, current_version).then_some(info),
+        None => check_for_update_from_url(api_url?, current_version),
+    }
 }
 
 pub fn check_for_update_from_url(api_url: &str, current_version: &str) -> Option<UpdateInfo> {
@@ -639,6 +666,45 @@ mod tests {
         assert_eq!(info.sha256, "");
         assert!(info.msi_url.ends_with("/BornCompress-Setup.msi"));
         assert!(check_for_update_from_url(&format!("{base}/release.json"), "1.5.0").is_none());
+        stop.store(true, Ordering::SeqCst);
+    }
+
+    #[test]
+    fn update_check_prefers_manifest_and_falls_back_to_api() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        let manifest = format!(
+            r#"{{"version":"1.5.0","msi_url":"{base}/manifest.msi","sha256":"ab","size":1}}"#
+        );
+        let release = format!(
+            r#"{{"tag_name":"v1.6.0","assets":[{{"name":"api.msi","browser_download_url":"{base}/api.msi","size":1}}]}}"#
+        );
+        let (stop, _handle) = spawn_server(
+            listener,
+            vec![
+                ("/latest.json", manifest.into_bytes()),
+                ("/broken.json", b"<html>".to_vec()),
+                ("/release.json", release.into_bytes()),
+            ],
+        );
+        let api = format!("{base}/release.json");
+        let check = |manifest: &str, api: Option<&str>, current: &str| {
+            check_for_update_from(&format!("{base}/{manifest}"), api, current)
+                .map(|info| info.version)
+        };
+        assert_eq!(
+            check("latest.json", Some(&api), "1.4.0").as_deref(),
+            Some("1.5.0")
+        );
+        // A readable manifest settles it, without asking the API.
+        assert_eq!(check("latest.json", Some(&api), "1.5.0"), None);
+        for unreadable in ["missing.json", "broken.json"] {
+            assert_eq!(
+                check(unreadable, Some(&api), "1.5.0").as_deref(),
+                Some("1.6.0")
+            );
+            assert_eq!(check(unreadable, None, "1.5.0"), None);
+        }
         stop.store(true, Ordering::SeqCst);
     }
 

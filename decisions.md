@@ -5,6 +5,18 @@
 
 ---
 
+## 2026-12-27: Check for updates through latest.json (1.5.10)
+
+- **Decision**: The update check downloads `releases/latest/download/latest.json` from github.com. The release API is asked only when that file can't be read. `BORNCOMPRESS_UPDATE_FEED` now points to a `latest.json`, without the fallback.
+- **Why**: GitHub allows 60 anonymous API requests an hour per IP address. With the limit used up, the app showed no update and no error. People behind one shared address could run into it.
+- **Impact**: The star count stays on the API with its 6-hour cache. 1.5.9 and older still check through the API. Version 1.5.10.
+
+## 2026-12-27: Rename the repository to borncompress (1.5.10)
+
+- **Decision**: The GitHub repository moves from `borncode-app/discord-video-compressor` to `borncode-app/borncompress`. The README states that the app is not affiliated with Discord. The shell package name `DiscordVideoCompressor.ShellExtension` and its certificate subject stay.
+- **Why**: "Discord" is a trademark, and a repository name that starts with it can look official. Saying what the app is for ("share it on Discord") stays. Renaming the shell package would register a second package next to the old one and need a migration.
+- **Impact**: Versions up to 1.5.9 check for updates under the old name and depend on GitHub's redirect. Never create another repository named `discord-video-compressor` in this account: that ends the redirect. Version 1.5.10.
+
 ## 2026-12-27: Copy button and saving next to the video (1.5.9)
 
 - **Decision**: The Done screen has an Accent `Copy` button that puts the output on the clipboard as a file. `Same folder as the video` under `Save to` overrides the remembered folder without erasing it, disables `Change`, and is itself remembered.

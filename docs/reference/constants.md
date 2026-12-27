@@ -15,7 +15,7 @@ size, quality, or prompts for both the GUI and the CLI.
 - GUI/CLI share everything through `borncompress-core`
 - Single output target: at most 19 MB, for Discord's 20 MB free upload limit
 - Env vars: `BORNCOMPRESS_ENCODER=nvenc|x264`, `BORNCOMPRESS_FAST=1`, `BORNCOMPRESS_THEME=light|dark`,
-  `BORNCOMPRESS_UPDATE_FEED=<release api url>` (QA override), legacy `BORNCODE_ENCODER` and
+  `BORNCOMPRESS_UPDATE_FEED=<latest.json url>` (QA override), legacy `BORNCODE_ENCODER` and
   `BORNCODE_FAST` still accepted
 - CLI flags: `--fast`, `--yes`, `--help`, `--version`
 - GUI settings: `%APPDATA%\BornCompress\settings.json` remembers the last Save-to folder (`default_output_dir`), whether to save next to the video instead (`save_beside_video`) and the Trim preview volume (`trim_volume` 0-100, default 100; `trim_muted`); it also caches the repository star count for 6 hours (`github_stars`, `github_stars_checked`)
