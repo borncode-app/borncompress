@@ -70,7 +70,7 @@ ffmpeg -y [-ss START] -i <input> [-t DURATION]
 
 ```text
 ffmpeg -y [-ss START] -i <input> [-t DURATION]
-  -c:v h264_nvenc -preset p1 -rc vbr -tune hq -b:v <video_kbps>k
+  -c:v h264_nvenc -preset p1 -rc vbr -tune hq -multipass fullres -b:v <video_kbps>k
   -fps_mode passthrough -pix_fmt yuv420p
   -c:a aac -b:a 128k
   <output>
@@ -83,7 +83,7 @@ ffmpeg -y [-ss START] -i <input> [-t DURATION]
 - `-pix_fmt yuv420p`: 8-bit H.264 output; converts 10-bit/HDR sources so NVENC and Discord-compatible
   playback work. `-vsync` was removed in FFmpeg 9.1; `-fps_mode` is the supported equivalent.
 
-### Copy / remux (untrimmed inputs ≤ 19.5 MiB)
+### Copy / remux (untrimmed inputs ≤ 19 MB)
 
 - `.mp4` → `std::fs::copy`
 - Other containers → `ffmpeg -y -hide_banner -loglevel error -i <input> -c copy -movflags +faststart <output>`
@@ -121,7 +121,7 @@ or timeout falls back to x264. Cached per FFmpeg path. Override: `BORNCOMPRESS_E
 | Parameter | Default | Purpose |
 |-----------|---------|---------|
 | `-c:v` fallback | `libx264 -preset faster` | CPU H.264 |
-| `-c:v` GPU | `h264_nvenc -preset p1 -rc vbr -tune hq` | GPU H.264 |
+| `-c:v` GPU | `h264_nvenc -preset p1 -rc vbr -tune hq -multipass fullres` | GPU H.264 |
 | `-b:v` | `video_kbps` (truncated) | Target bitrate for selected clip |
 | `-fps_mode` | `passthrough` | Passthrough timing (removed in Fast mode) |
 | `-pix_fmt` | `yuv420p` | 8-bit H.264 output (10-bit/HDR converted) |
@@ -133,8 +133,8 @@ or timeout falls back to x264. Cached per FFmpeg path. Override: `BORNCOMPRESS_E
 
 - **FFmpeg writes progress to stderr with `\r`** — not stdout/newlines.
 - **`-y` overwrites silently**; output overwrite is intentional.
-- **VBR overshoots**: target 18.2 MB (~19MB); NVENC on long low-bitrate clips can exceed 20 MB
-  (`BORNCOMPRESS_ENCODER=x264` workaround).
+- **VBR overshoots**: target 17.5; `EncodeJob::run` re-encodes any result over 19 MB
+  (NVENC falls back to x264, then x264 lowers its bitrate).
 - **No ffprobe**: don't reintroduce `ffprobe.exe` in packaging/scripts.
 - **Unicode paths** are passed as `OsString` args, never lossy strings.
 - **Reactor setup** stages unused WebView2 DLLs; `native\package.ps1` drops

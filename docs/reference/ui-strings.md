@@ -8,7 +8,7 @@
 ## Context Snapshot
 
 - All user-facing strings are English (see `.claude/rules/ui-language.md`)
-- Brand name: **BornCompress**; window title: **BornCompress**; version 1.5.4
+- Brand name: **BornCompress**; window title: **BornCompress**; version 1.5.5
 - Output files use `{name}_compressed_19mb.mp4`
 - Copy is deliberately minimal: no helper paragraphs, no status prefixes, no success dialogs,
   no explanation of internal copy/remux behavior
@@ -116,7 +116,7 @@ Other UI text: `Details` (Expander header), `Close` (InfoBar close).
 | `Cancelled: user declined a video over 5 minutes` | Declined / non-interactive, exit 1 |
 | `Encoder: NVENC` / `Encoder: NVENC (fast 720p/30)` / `Encoder: x264` | Before encoding |
 | `OK: {path} ({mb:.2} MB)` | Success, exit 0 |
-| `OK (copied, no re-encode): {path} ({mb:.2} MB)` | Untrimmed input ≤ 19.5 MiB, exit 0 |
+| `OK (copied, no re-encode): {path} ({mb:.2} MB)` | Untrimmed input ≤ 19 MB, exit 0 |
 | `Compression cancelled` | Cancelled run, exit 1 |
 | `ERR: {error}` | Failure, exit 2 |
 

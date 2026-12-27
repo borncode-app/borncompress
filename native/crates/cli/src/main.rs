@@ -2,10 +2,9 @@ use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
 use borncompress_core::{
-    CancelFlag, EncodeOptions, MAX_WARN_DURATION_SECONDS, MIN_VIDEO_BITRATE_KBPS, RunOutcome,
-    build_ffmpeg_command, copy_or_remux, default_output_path, detect_h264_encoder, env_flag,
-    find_ffmpeg, format_duration, get_video_duration, remove_partial_output, run_ffmpeg,
-    same_file_path, should_copy_source,
+    CancelFlag, EncodeJob, EncodeOptions, MAX_WARN_DURATION_SECONDS, MIN_VIDEO_BITRATE_KBPS,
+    RunOutcome, copy_or_remux, default_output_path, detect_h264_encoder, env_flag, find_ffmpeg,
+    format_duration, get_video_duration, remove_partial_output, same_file_path, should_copy_source,
 };
 
 struct Args {
@@ -140,12 +139,19 @@ fn run(input: &Path, fast: bool, yes: bool) -> i32 {
         }
     };
     let encoder = detect_h264_encoder(&ffmpeg);
-    let options = EncodeOptions {
-        encoder,
-        fast_mode: fast,
-        ..EncodeOptions::default()
+    let job = EncodeJob {
+        ffmpeg,
+        input: input.to_path_buf(),
+        output: output.clone(),
+        duration,
+        options: EncodeOptions {
+            encoder,
+            fast_mode: fast,
+            ..EncodeOptions::default()
+        },
+        trim: None,
     };
-    let plan = match build_ffmpeg_command(&ffmpeg, input, &output, duration, &options, None) {
+    let plan = match job.plan() {
         Ok(plan) => plan,
         Err(error) => {
             println!("ERR: {error}");
@@ -169,7 +175,7 @@ fn run(input: &Path, fast: bool, yes: bool) -> i32 {
     );
 
     let cancel = CancelFlag::new();
-    match run_ffmpeg(&plan.command, &output, duration, &cancel, |_| {}) {
+    match job.run(&cancel, |_| {}) {
         RunOutcome::Done { size_mb } => {
             println!("OK: {} ({:.2} MB)", output.display(), size_mb);
             0

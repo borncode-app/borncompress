@@ -16,15 +16,20 @@ pub mod update;
 
 pub use update::{UpdateInfo, check_for_update, download_update, install_update};
 
-pub const TARGET_FILESIZE_MB: f64 = 18.2;
+/// Hard output limit: 19 MB, under Discord's 20 MB free upload limit.
+pub const MAX_OUTPUT_BYTES: u64 = 19_000_000;
+/// Bitrate target; the gap to `MAX_OUTPUT_BYTES` absorbs normal encoder overshoot.
+pub const TARGET_FILESIZE_MB: f64 = 17.5;
 pub const AUDIO_BITRATE_KBPS: u32 = 128;
 pub const MIN_VIDEO_BITRATE_KBPS: f64 = 64.0;
 pub const MAX_WARN_DURATION_SECONDS: f64 = 300.0;
-/// Inputs at or below 19.5 MiB are copied/remuxed instead of re-encoded.
-pub const COPY_MAX_BYTES: u64 = 20_447_232; // int(19.5 * 1024 * 1024)
+/// Inputs at or below the output limit are copied/remuxed instead of re-encoded.
+pub const COPY_MAX_BYTES: u64 = MAX_OUTPUT_BYTES;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const MAX_DETAILS_BYTES: usize = 8 * 1024;
+const MAX_ENCODE_ATTEMPTS: u32 = 4;
+const RETRY_MARGIN: f64 = 0.95;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Encoder {
@@ -533,6 +538,14 @@ fn nvenc_probe_succeeds(ffmpeg: &Path) -> bool {
             "1",
             "-c:v",
             "h264_nvenc",
+            "-preset",
+            "p1",
+            "-rc",
+            "vbr",
+            "-tune",
+            "hq",
+            "-multipass",
+            "fullres",
             "-f",
             "null",
             "-",
@@ -596,6 +609,8 @@ pub fn build_ffmpeg_command(
                 "vbr",
                 "-tune",
                 "hq",
+                "-multipass",
+                "fullres",
                 "-b:v",
                 bitrate.as_str(),
             ]
@@ -652,7 +667,8 @@ pub fn copy_or_remux(ffmpeg: &Path, input: &Path, output: &Path) -> bool {
         .arg(output)
         .stdin(Stdio::null())
         .output();
-    let ok = matches!(result, Ok(output) if output.status.success());
+    let ok = matches!(result, Ok(output) if output.status.success())
+        && fs::metadata(output).is_ok_and(|meta| meta.len() <= MAX_OUTPUT_BYTES);
     if !ok {
         remove_partial_output(output);
     }
@@ -698,6 +714,81 @@ pub fn extract_frame(
             code: output_result.status.code(),
             details,
         })
+    }
+}
+
+/// One compression request, able to rebuild its command when a result is too large.
+#[derive(Clone, Debug)]
+pub struct EncodeJob {
+    pub ffmpeg: PathBuf,
+    pub input: PathBuf,
+    pub output: PathBuf,
+    pub duration: f64,
+    pub options: EncodeOptions,
+    pub trim: Option<TrimRange>,
+}
+
+impl EncodeJob {
+    pub fn plan(&self) -> Result<CommandPlan, CoreError> {
+        build_ffmpeg_command(
+            &self.ffmpeg,
+            &self.input,
+            &self.output,
+            self.duration,
+            &self.options,
+            self.trim,
+        )
+    }
+
+    /// Encodes, retrying until the output is within `MAX_OUTPUT_BYTES`.
+    ///
+    /// NVENC overshoot is retried with x264 at the same target; x264 overshoot lowers the target.
+    pub fn run(&self, cancel: &CancelFlag, mut on_progress: impl FnMut(u32)) -> RunOutcome {
+        let mut job = self.clone();
+        for _ in 0..MAX_ENCODE_ATTEMPTS {
+            let plan = match job.plan() {
+                Ok(plan) => plan,
+                Err(error) => {
+                    return RunOutcome::Failed {
+                        code: None,
+                        details: error.to_string(),
+                    };
+                }
+            };
+            let outcome = run_ffmpeg(
+                &plan.command,
+                &job.output,
+                job.duration,
+                cancel,
+                &mut on_progress,
+            );
+            if !matches!(outcome, RunOutcome::Done { .. }) {
+                return outcome;
+            }
+            let bytes = match fs::metadata(&job.output) {
+                Ok(meta) => meta.len(),
+                Err(error) => {
+                    return RunOutcome::Failed {
+                        code: None,
+                        details: error.to_string(),
+                    };
+                }
+            };
+            if bytes <= MAX_OUTPUT_BYTES {
+                return outcome;
+            }
+            remove_partial_output(&job.output);
+            match job.options.encoder {
+                Encoder::Nvenc => job.options.encoder = Encoder::X264,
+                Encoder::X264 => {
+                    job.options.target_mb *= RETRY_MARGIN * MAX_OUTPUT_BYTES as f64 / bytes as f64;
+                }
+            }
+        }
+        RunOutcome::Failed {
+            code: None,
+            details: "Output stayed over 19 MB.".to_string(),
+        }
     }
 }
 
@@ -870,13 +961,13 @@ mod tests {
     fn bitrate_matches_python_examples() {
         approx(
             calculate_video_bitrate(60.0, TARGET_FILESIZE_MB, AUDIO_BITRATE_KBPS),
-            2356.9067,
-            30.0,
+            2261.3333,
+            0.001,
         );
         approx(
             calculate_video_bitrate(30.0, TARGET_FILESIZE_MB, AUDIO_BITRATE_KBPS),
-            4841.8133,
-            60.0,
+            4650.6667,
+            0.001,
         );
         assert!(calculate_video_bitrate(1200.0, TARGET_FILESIZE_MB, AUDIO_BITRATE_KBPS) < 0.0);
         assert!(calculate_video_bitrate(10000.0, TARGET_FILESIZE_MB, AUDIO_BITRATE_KBPS) < 0.0);
@@ -895,11 +986,11 @@ mod tests {
     #[test]
     fn bitrate_ranges_by_duration() {
         for (duration, low, high) in [
-            (30.0, 4700.0, 5000.0),
-            (60.0, 2250.0, 2450.0),
-            (120.0, 1050.0, 1180.0),
-            (300.0, 330.0, 410.0),
-            (600.0, 95.0, 145.0),
+            (30.0, 4500.0, 4800.0),
+            (60.0, 2200.0, 2350.0),
+            (120.0, 1000.0, 1130.0),
+            (300.0, 320.0, 380.0),
+            (600.0, 95.0, 130.0),
         ] {
             let value = calculate_video_bitrate(duration, TARGET_FILESIZE_MB, AUDIO_BITRATE_KBPS);
             assert!(value >= low && value <= high, "{duration}s -> {value}");
@@ -1035,6 +1126,8 @@ mod tests {
         assert!(command.contains(&"h264_nvenc".to_string()));
         let preset = command.iter().position(|arg| arg == "-preset").unwrap();
         assert_eq!(command[preset + 1], "p1");
+        let multipass = command.iter().position(|arg| arg == "-multipass").unwrap();
+        assert_eq!(command[multipass + 1], "fullres");
         assert!(!command.contains(&"libx264".to_string()));
         let vf = command.iter().position(|arg| arg == "-vf").unwrap();
         assert_eq!(
@@ -1192,8 +1285,9 @@ mod tests {
 
     #[test]
     fn target_and_output_name() {
-        assert_eq!(TARGET_FILESIZE_MB, 18.2);
-        assert_eq!(COPY_MAX_BYTES, 20_447_232);
+        assert_eq!(TARGET_FILESIZE_MB, 17.5);
+        assert_eq!(MAX_OUTPUT_BYTES, 19_000_000);
+        assert_eq!(COPY_MAX_BYTES, MAX_OUTPUT_BYTES);
         assert_eq!(
             default_output_path(Path::new(r"C:\videos\clip.mp4"), None),
             PathBuf::from(r"C:\videos\clip_compressed_19mb.mp4")

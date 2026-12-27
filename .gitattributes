@@ -2,3 +2,6 @@
 *.md linguist-documentation
 docs/** linguist-documentation
 assets/** linguist-documentation
+
+# Git runs these with sh, which rejects CRLF.
+.githooks/* text eol=lf

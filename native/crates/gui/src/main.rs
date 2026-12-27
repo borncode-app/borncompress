@@ -3,7 +3,7 @@
 mod player;
 mod trim;
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -13,12 +13,12 @@ use std::thread;
 use std::time::Duration;
 
 use borncompress_core::{
-    CancelFlag, CoreError, EncodeOptions, MAX_WARN_DURATION_SECONDS, RunOutcome, TrimRange,
-    TrimVolume, UpdateInfo, build_ffmpeg_command, check_for_update, copy_or_remux,
-    default_output_path, detect_h264_encoder, download_update, env_flag, extract_frame,
-    find_ffmpeg, format_duration, get_video_duration, install_update, load_default_output_dir,
-    load_trim_volume, remember_output_dir, remember_trim_volume, remove_partial_output, run_ffmpeg,
-    same_file_path, should_copy_source,
+    CancelFlag, CoreError, EncodeJob, EncodeOptions, MAX_WARN_DURATION_SECONDS, RunOutcome,
+    TrimRange, TrimVolume, UpdateInfo, check_for_update, copy_or_remux, default_output_path,
+    detect_h264_encoder, download_update, env_flag, extract_frame, find_ffmpeg, format_duration,
+    get_video_duration, install_update, load_default_output_dir, load_trim_volume,
+    remember_output_dir, remember_trim_volume, remove_partial_output, same_file_path,
+    should_copy_source,
 };
 use windows_pickers::{OpenFilePicker, SaveFilePicker};
 use windows_reactor::*;
@@ -52,9 +52,7 @@ struct Startup {
 
 #[derive(Clone)]
 struct Pending {
-    duration: f64,
-    command: Vec<OsString>,
-    output: PathBuf,
+    job: EncodeJob,
 }
 
 enum Screen {
@@ -145,20 +143,10 @@ enum FailKind {
 #[derive(Clone)]
 enum WorkerEvent {
     Progress(u32),
-    Done {
-        output: PathBuf,
-        size_mb: f64,
-    },
-    NeedsConfirm {
-        duration: f64,
-        command: Vec<OsString>,
-        output: PathBuf,
-    },
+    Done { output: PathBuf, size_mb: f64 },
+    NeedsConfirm { job: EncodeJob },
     Cancelled,
-    Failed {
-        kind: FailKind,
-        details: String,
-    },
+    Failed { kind: FailKind, details: String },
 }
 
 enum Message {
@@ -382,19 +370,13 @@ impl Component for CompressApp {
                     self.cancel_flag = Some(cancel.clone());
                     self.error = None;
                     self.screen = Screen::Working {
-                        output: pending.output.clone(),
+                        output: pending.job.output.clone(),
                         percent: None,
                         cancelling: false,
                     };
                     let completion = context.completion();
                     self.worker = Some(thread::spawn(move || {
-                        run_encoding_worker(
-                            pending.command,
-                            pending.output,
-                            pending.duration,
-                            cancel,
-                            completion,
-                        );
+                        run_encoding_worker(pending.job, cancel, completion);
                     }));
                 }
             }
@@ -681,7 +663,7 @@ impl Component for CompressApp {
                 .is_open(true)
                 .title(format!(
                     "Compress a {} video?",
-                    format_duration(pending.duration)
+                    format_duration(pending.job.duration)
                 ))
                 .content(body)
                 .primary_button_text("Compress")
@@ -789,17 +771,9 @@ impl CompressApp {
                     *current = Some(percent);
                 }
             }
-            WorkerEvent::NeedsConfirm {
-                duration,
-                command,
-                output,
-            } => {
+            WorkerEvent::NeedsConfirm { job } => {
                 if matches!(self.screen, Screen::Working { .. }) {
-                    self.pending = Some(Pending {
-                        duration,
-                        command,
-                        output,
-                    });
+                    self.pending = Some(Pending { job });
                     self.cancel_flag = None;
                     self.screen = Screen::Idle;
                 }
@@ -1371,20 +1345,20 @@ fn worker_job(
     }
 
     let encoder = detect_h264_encoder(&ffmpeg);
-    let options = EncodeOptions {
-        encoder,
-        fast_mode,
-        ..EncodeOptions::default()
+    let job = EncodeJob {
+        ffmpeg,
+        input,
+        output,
+        duration: clip_duration,
+        options: EncodeOptions {
+            encoder,
+            fast_mode,
+            ..EncodeOptions::default()
+        },
+        trim: effective_trim,
     };
-    let plan = match build_ffmpeg_command(
-        &ffmpeg,
-        &input,
-        &output,
-        clip_duration,
-        &options,
-        effective_trim,
-    ) {
-        Ok(plan) => plan,
+    match job.plan() {
+        Ok(_) => {}
         Err(CoreError::TooLong) => {
             emit(WorkerEvent::Failed {
                 kind: FailKind::TooLong,
@@ -1399,36 +1373,33 @@ fn worker_job(
             });
             return;
         }
-    };
+    }
     if cancel.is_cancelled() {
         emit(WorkerEvent::Cancelled);
         return;
     }
     if clip_duration > MAX_WARN_DURATION_SECONDS {
-        emit(WorkerEvent::NeedsConfirm {
-            duration: clip_duration,
-            command: plan.command,
-            output,
-        });
+        emit(WorkerEvent::NeedsConfirm { job });
         return;
     }
-    run_encoding_worker(plan.command, output, clip_duration, cancel, completion);
+    run_encoding_worker(job, cancel, completion);
 }
 
 fn run_encoding_worker(
-    command: Vec<OsString>,
-    output: PathBuf,
-    duration: f64,
+    job: EncodeJob,
     cancel: CancelFlag,
     completion: ComponentCompletion<Message>,
 ) {
-    let outcome = run_ffmpeg(&command, &output, duration, &cancel, |percent| {
+    let outcome = job.run(&cancel, |percent| {
         let _ = completion
             .clone()
             .complete(Message::Worker(WorkerEvent::Progress(percent)));
     });
     let event = match outcome {
-        RunOutcome::Done { size_mb } => WorkerEvent::Done { output, size_mb },
+        RunOutcome::Done { size_mb } => WorkerEvent::Done {
+            output: job.output,
+            size_mb,
+        },
         RunOutcome::Cancelled => WorkerEvent::Cancelled,
         RunOutcome::Failed { code, details } => {
             let kind = classify_failure(&details);

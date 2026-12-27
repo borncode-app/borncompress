@@ -7,22 +7,22 @@
 ## Overview
 
 `borncompress-core` takes an input video (optionally a selected trim range), calculates the video
-bitrate for the **selected clip length** to hit ~19 MB (18.2 MB target), runs one FFmpeg pass with
-`-ss`/`-t` when trimmed, and reports progress with a cancel button. Full-length files up to 19.5 MiB
+bitrate for the **selected clip length** to stay under 19 MB, runs one FFmpeg pass with
+`-ss`/`-t` when trimmed, and reports progress with a cancel button. Full-length files up to 19 MB
 are copied or remuxed instead of encoded. The encoder is NVENC when available, otherwise x264
 `faster`; Fast mode adds 720p/30. Cancelling or closing the window stops FFmpeg and removes the
 unfinished output.
 
 ## Context Snapshot
 
-- Target output: ~19MB (18.2 MB target, safety margin under Discord's 20 MB free limit); output named `{stem}_compressed_19mb.mp4`
+- Hard output limit: 19 MB (`MAX_OUTPUT_BYTES`), under Discord's 20 MB free limit; bitrate target 17.5; output named `{stem}_compressed_19mb.mp4`
 - Single-pass encode; trimming happens in the same pass (`-ss` before `-i`, `-t` after `-i`)
 - Encoder: NVENC p1 when available, x264 `faster` fallback; `-pix_fmt yuv420p` converts 10-bit/HDR sources to 8-bit H.264
-- Inputs ≤ 19.5 MiB (`COPY_MAX_BYTES = 20_447_232`) and **no trim**: copy/remux once FFmpeg can read the duration (corrupt files report an error); a trimmed clip is always encoded
+- Inputs ≤ 19 MB (`COPY_MAX_BYTES = 19_000_000`) and **no trim**: copy/remux once FFmpeg can read the duration (corrupt files report an error); a trimmed clip is always encoded
 - H.264 video + AAC audio (128 kbps) in MP4
 - `-fps_mode passthrough` for the source frame timing (Fast mode replaces it with `-vf` scale + `-r 30`)
 - Bitrate calculation is approximate — output may vary 5–15%
-- On very long, low-bitrate inputs NVENC may overshoot past 20 MB; `BORNCOMPRESS_ENCODER=x264` avoids it
+- On very long, low-bitrate inputs NVENC may overshoot. Any result over 19 MB is deleted and encoded again: NVENC falls back to x264, x264 lowers its bitrate (4 attempts at most)
 
 ## When to Read This
 
@@ -52,7 +52,7 @@ input or applying the full range clears it.
 
 - `same_file_path(input, output)` rejects saving over the source.
 - If **no trim** and `should_copy_source(input)`: `copy_or_remux` copies MP4 unchanged or remuxes
-  other containers (`-c copy -movflags +faststart`). The limit is 19.5 MiB (`COPY_MAX_BYTES`). If it
+  other containers (`-c copy -movflags +faststart`). The limit is 19 MB (`COPY_MAX_BYTES`). If it
   fails, the flow falls through to encoding.
 
 ### Step 2: Duration Probe
@@ -74,10 +74,10 @@ target_total_kbps = (TARGET_FILESIZE_MB × 8 × 1024) ÷ clip_duration_seconds
 video_kbps         = target_total_kbps - AUDIO_BITRATE_KBPS
 ```
 
-**Example: 60-second clip** with the default 18.2 MB target
+**Example: 60-second clip** with the 17.5 target
 ```text
-target_total = (18.2 × 8 × 1024) ÷ 60 = 2484.91 kbps
-video_kbps   = 2484.91 - 128 = 2356.91 kbps   (command uses 2356k)
+target_total = (17.5 × 8 × 1024) ÷ 60 = 2389.33 kbps
+video_kbps   = 2389.33 - 128 = 2261.33 kbps   (command uses 2261k)
 ```
 
 ### Step 4: Validate
@@ -90,11 +90,11 @@ video_kbps   = 2484.91 - 128 = 2356.91 kbps   (command uses 2356k)
 
 | Duration | Video Bitrate | Quality |
 |----------|--------------|---------|
-| 30 sec | ~4,842 kbps | Very High |
-| 1 min | ~2,357 kbps | Very High |
-| 2 min | ~1,114 kbps | High |
-| 5 min | ~369 kbps | Medium |
-| 10 min | ~120 kbps | Low (above minimum) |
+| 30 sec | ~4,651 kbps | Very High |
+| 1 min | ~2,261 kbps | Very High |
+| 2 min | ~1,067 kbps | High |
+| 5 min | ~350 kbps | Medium |
+| 10 min | ~111 kbps | Low (above minimum) |
 | 20 min | negative | Error (too long) |
 
 ### Step 5: Long-Video Confirmation
@@ -110,6 +110,8 @@ clip duration.
 
 ### Step 6: Execute and Track Progress
 
+- `EncodeJob::run` calls `run_ffmpeg`, checks the file against `MAX_OUTPUT_BYTES` and retries when it is
+  larger. Progress restarts at 0 on a retry. If no attempt fits, the output is removed and the run fails.
 - `run_ffmpeg` spawns FFmpeg hidden (`CREATE_NO_WINDOW`), stdout null, stderr piped.
 - Trimmed commands: `-ss <start>` before `-i`, `-t <duration>` right after the input file.
 - Progress lines (`time=HH:MM:SS.ms`) are parsed from stderr as they arrive; percent is sent when
@@ -143,11 +145,12 @@ See [[docs/reference/constants]].
 
 | Constant | Default | Affects |
 |----------|---------|---------|
-| `TARGET_FILESIZE_MB` | 18.2 | Output file size target (~19MB) |
+| `MAX_OUTPUT_BYTES` | 19,000,000 | Hard output limit; larger results are re-encoded |
+| `TARGET_FILESIZE_MB` | 17.5 | Bitrate target |
 | `AUDIO_BITRATE_KBPS` | 128 | Audio quality vs. video budget |
 | `MIN_VIDEO_BITRATE_KBPS` | 64 | CLI warning threshold |
 | `MAX_WARN_DURATION_SECONDS` | 300 | Confirm before encoding long clips |
-| `COPY_MAX_BYTES` | 20,447,232 | Copy/remux threshold (19.5 MiB) |
+| `COPY_MAX_BYTES` | 19,000,000 | Copy/remux threshold (same as the output limit) |
 
 ## Troubleshooting
 
@@ -156,11 +159,10 @@ See [[docs/reference/constants]].
 The calculated video bitrate is ≤ 0 for the selected clip. Trim to a shorter range or lower the
 audio bitrate.
 
-### Output exceeds 20 MB
+### Compression runs twice
 
-FFmpeg VBR and NVENC can overshoot. Lower `TARGET_FILESIZE_MB` in
-`native/crates/core/src/lib.rs`, or force x264 with `BORNCOMPRESS_ENCODER=x264` (the usual cause on
-long low-bitrate clips).
+The first result was over 19 MB, usually NVENC on a long low-bitrate clip. Setting
+`BORNCOMPRESS_ENCODER=x264` skips the NVENC attempt.
 
 ### Progress stays indeterminate
 

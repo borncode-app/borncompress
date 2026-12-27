@@ -15,7 +15,7 @@ CLI argument parsing.
 
 ## Context Snapshot
 
-- **39 tests**: 23 core unit + 8 core integration + 5 GUI unit + 3 CLI argument tests
+- **43 tests**: 23 core unit + 12 core integration + 5 GUI unit + 3 CLI argument tests
 - Core unit tests: `native/crates/core/src/lib.rs`, `native/crates/core/src/update.rs`
 - Core integration tests: `native/crates/core/tests/runner.rs` with `tests/bin/fake_ffmpeg.rs`
 - Update tests spin up a `TcpListener` on `127.0.0.1` and exercise WinHTTP check/download/SHA-256
@@ -69,14 +69,15 @@ Behaviour comes from the input file content (parallel-safe, no env vars):
 | Area | Tests |
 |------|-------|
 | Bitrate formula / ranges / formatting | `bitrate_matches_python_examples`, `bitrate_ranges_by_duration`, `formats_durations` |
-| Target / output name / settings | `target_and_output_name` (18.2 MB target, 19.5 MiB copy limit, `_compressed_19mb.mp4`), `settings_remember_output_dir_and_fallback` (saved folder, missing folder fallback, bad JSON), `settings_keep_volume_and_output_dir_together`, `trim_volume_levels_and_mute` |
+| Target / output name / settings | `target_and_output_name` (17.5 target, 19 MB output and copy limit, `_compressed_19mb.mp4`), `settings_remember_output_dir_and_fallback` (saved folder, missing folder fallback, bad JSON), `settings_keep_volume_and_output_dir_together`, `trim_volume_levels_and_mute` |
 | GUI helpers | `explorer_select_argument_quotes_only_the_path` (`Show in folder` raw argument for spaced and Thai paths) |
 | Progress parser (43 cases) | `parses_progress_times`, `string_cases_match_the_python_recording` |
 | Duration parsing / ffmpeg-only probe | `parses_ffmpeg_duration_lines`, `video_duration_reads_ffmpeg_output` |
 | Command builder incl. trim | `build_command_x264_structure`, `build_command_nvenc_and_fast_mode`, `build_command_rejects_too_long_video`, `build_command_accepts_custom_target_and_audio` (trim `-ss`/`-t` + clip bitrate) |
 | Discovery / encoder | `finds_ffmpeg_beside_executable`, `encoder_override_skips_detection`, `nvenc_probe_success_selects_nvenc` |
-| Copy/remux/cleanup | `copy_threshold_and_mp4_copy` (19.5 MiB limit), `failed_remux_removes_partial_output`, `remove_partial_handles_missing_and_existing_files`, `remux_uses_fake_ffmpeg_and_cleans_up_on_failure` |
+| Copy/remux/cleanup | `copy_threshold_and_mp4_copy` (19 MB limit), `failed_remux_removes_partial_output`, `remove_partial_handles_missing_and_existing_files`, `remux_uses_fake_ffmpeg_and_cleans_up_on_failure` |
 | Runner | `run_ffmpeg_reports_progress_and_output_size`, `run_ffmpeg_cancel_kills_child_and_removes_partial`, `run_ffmpeg_failure_removes_partial_and_keeps_details` |
+| 19 MB limit | `normal_nvenc_overshoot_fits_without_a_retry`, `oversized_nvenc_output_is_retried_with_x264`, `oversized_x264_output_is_retried_at_a_lower_bitrate`, `output_that_cannot_fit_fails_and_is_removed` |
 | Frame extraction | `extract_frame_writes_preview_and_reports_failures` |
 | Trim geometry / video fit | `timeline_round_trips_and_clamps`, `timeline_survives_missing_size_and_duration`, `snap_matches_displayed_tenths_and_keeps_exact_end`, `fit_letterboxes_and_pillarboxes` |
 | Update | `parses_and_compares_versions`, `parses_manifest_and_rejects_incomplete`, `update_check_reads_release_and_manifest`, `download_verifies_checksum_and_reports_progress` |
@@ -99,8 +100,8 @@ Run `dist\BornCompress.exe` after `.\native\package.ps1`:
 - [ ] Trim volume: the slider changes loudness while playing, 0 shows the mute icon, moving it unmutes; level and mute survive closing the app right after a change.
 - [ ] Trim > 5 minutes on a long source asks the dialog; a short trim of a long source does not.
 - [ ] `Reset` + Apply clears the trim; Cancel keeps the previous trim.
-- [ ] Untrimmed file ≤ 19.5 MiB → Done with copy result; trimmed or larger files encode to ~18 MB.
-- [ ] CLI: writes `_compressed_19mb.mp4` (~18 MB on a long 1080p clip) and copies an untrimmed 10–19.5 MiB file.
+- [ ] Untrimmed file ≤ 19 MB → Done with copy result; trimmed or larger files encode to ~18 MB.
+- [ ] CLI: writes `_compressed_19mb.mp4` (~18 MB on a long 1080p clip) and copies an untrimmed 10–19 MB file.
 - [ ] Cancel during encode returns to the form with no partial file.
 - [ ] Close the window during encode → app exits fast, no `ffmpeg.exe` child, no partial output.
 - [ ] Over-5-minute untrimmed video → `ContentDialog`; Cancel returns to form.
@@ -113,7 +114,7 @@ Run `dist\BornCompress.exe` after `.\native\package.ps1`:
 - [ ] MSI: run elevated (`msiexec /i installer\out\BornCompress-Setup.msi /passive` and accept UAC)
       installs 47 files to `C:\Program Files\BornCompress`, Public Desktop + All Users Start Menu
       shortcuts, uninstall entry, `HKLM\Software\BornCompress\InstallDir`, signer cert in
-      `LocalMachine\TrustedPeople`, sparse shell package `1.5.4.0` registered; Windows 11 main
+      `LocalMachine\TrustedPeople`, sparse shell package `1.5.5.0` registered; Windows 11 main
       right-click menu shows **Compress to ~19MB** and opens Trim. Uninstall removes folder,
       shortcuts, package, cert and registry keys.
 - [ ] Normal (non-Fast) compress on FFmpeg 9.1 succeeds; 10-bit/HDR source encodes to 8-bit H.264.

@@ -40,7 +40,7 @@ which prefills the file and opens the Trim screen. Auto-update runs once when th
 4. Empty state: `Choose video` (native Open dialog with the video filter) or drop a file anywhere in the window.
 5. Selecting a file fills `Video`, `Save to` (`{stem}_compressed_19mb.mp4` next to the source, or in the folder last picked through Save to), `Trim` (`Full video` by default), `Fast mode`, and `Compress to ~19MB`. Picking another file clears the trim but keeps the remembered output folder.
 6. **Trim** opens the Trim screen: video playback, a track with start/end handles (0.1 s steps) and playhead, mute and preview volume (remembered in `settings.json`), `Apply` / `Cancel` / `Reset`. Apply stores the range and returns to the selected state; the row shows e.g. `0:02.0 to 0:06.0` / `4.0 s`.
-7. `Compress to ~19MB` probes, builds the plan (with `-ss`/`-t` when trimmed), copies/remuxes untrimmed files up to 19.5 MiB, or starts FFmpeg.
+7. `Compress to ~19MB` probes, builds the plan (with `-ss`/`-t` when trimmed), copies/remuxes untrimmed files up to 19 MB, or starts FFmpeg.
 8. Over 5 minutes of the **selected clip**: `ContentDialog` asks first; `Cancel` returns to the form.
 9. Working: indeterminate → percentage + bar, `Cancel` / `Cancelling…`.
 10. Done: filename, size, `Open video` (ShellExecuteW), `Show in folder` (`explorer.exe /select,"<path>"`), `Compress another`.
@@ -53,10 +53,10 @@ which prefills the file and opens the Trim screen. Auto-update runs once when th
 
 **Triggered by:** `BornCompress-cli.exe <path> [--fast] [--yes]`.
 
-1. `--help` prints usage (exit 1 without a path); `--version` prints `BornCompress 1.5.4`.
+1. `--help` prints usage (exit 1 without a path); `--version` prints `BornCompress 1.5.5`.
 2. Find FFmpeg; missing → `FFmpeg not found`, exit 1.
 3. Default output `{stem}_compressed_19mb.mp4` next to the input.
-4. Full-length file ≤ 19.5 MiB and copy/remux succeeds → `OK (copied, no re-encode): …`, exit 0.
+4. Full-length file ≤ 19 MB and copy/remux succeeds → `OK (copied, no re-encode): …`, exit 0.
 5. Probe duration, detect encoder, build command (`trim = None`); too long/invalid → `ERR: …`, exit 2.
 6. Low bitrate (< 64 kbps) → `[Warning] Very low video bitrate: … kbps`.
 7. Over 5 minutes: `--yes` skips; terminal prompts `[y/N]`; non-interactive without `--yes` prints
@@ -86,7 +86,7 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
 
 - Triggered once in `CompressApp::create`; never polled periodically and not run by the CLI.
 - Request: `GET https://api.github.com/repos/borncode-app/discord-video-compressor/releases/latest`
-  with `User-Agent: BornCompress/1.5.4`, then the release asset `latest.json`.
+  with `User-Agent: BornCompress/1.5.5`, then the release asset `latest.json`.
 - If the manifest `version` is newer than `CARGO_PKG_VERSION`: banner `Version X.Y.Z is available`
   with `Install update` and `Later`.
 - `Install update` downloads `msi_url` via WinHTTP to `%TEMP%\BornCompressUpdate\BornCompress-Setup.msi`,

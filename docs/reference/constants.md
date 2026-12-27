@@ -13,7 +13,7 @@ size, quality, or prompts for both the GUI and the CLI.
 
 - Rust constants in `native/crates/core/src/lib.rs`
 - GUI/CLI share everything through `borncompress-core`
-- Single output target: ~19MB (18.2 MB target for Discord's 20 MB free upload limit)
+- Single output target: at most 19 MB, for Discord's 20 MB free upload limit
 - Env vars: `BORNCOMPRESS_ENCODER=nvenc|x264`, `BORNCOMPRESS_FAST=1`, `BORNCOMPRESS_THEME=light|dark`,
   `BORNCOMPRESS_UPDATE_FEED=<release api url>` (QA override), legacy `BORNCODE_ENCODER` and
   `BORNCODE_FAST` still accepted
@@ -34,18 +34,19 @@ size, quality, or prompts for both the GUI and the CLI.
 
 | Constant | Default | Purpose |
 |----------|---------|---------|
-| `TARGET_FILESIZE_MB` | 18.2 | Target output file size (~19MB) |
+| `MAX_OUTPUT_BYTES` | 19,000,000 (19 MB) | Hard output limit; larger results are re-encoded |
+| `TARGET_FILESIZE_MB` | 17.5 | Bitrate target |
 | `AUDIO_BITRATE_KBPS` | 128 | Constant audio bitrate |
 | `MIN_VIDEO_BITRATE_KBPS` | 64 | CLI warning threshold |
 | `MAX_WARN_DURATION_SECONDS` | 300 | Ask before encoding clips over 5 minutes |
-| `COPY_MAX_BYTES` | 20,447,232 (19.5 MiB) | Untrimmed inputs at/below this are copied/remuxed |
+| `COPY_MAX_BYTES` | 19,000,000 (`MAX_OUTPUT_BYTES`) | Untrimmed inputs at/below this are copied/remuxed |
 
 `default_output_path(input)` names the default output `{stem}_compressed_19mb.mp4` next to the input.
 
 ### Speed selection
 
 `detect_h264_encoder()` runs one 256×144 frame through `h264_nvenc` (15 s timeout); success selects
-NVENC (`-preset p1 -rc vbr -tune hq`), failure/timeout falls back to `libx264 -preset faster`.
+NVENC (`-preset p1 -rc vbr -tune hq -multipass fullres`), failure/timeout falls back to `libx264 -preset faster`.
 `BORNCOMPRESS_ENCODER=nvenc|x264` forces detection off. Fast mode adds
 `scale=w='min(1280,iw)':h='min(720,ih)':force_original_aspect_ratio=decrease` and `-r 30` (drops
 `-fps_mode passthrough`). `-pix_fmt yuv420p` forces 8-bit H.264 output (10-bit/HDR inputs encode for
@@ -60,36 +61,37 @@ detect encoder → build/validate command → ask, using the **selected clip dur
 the CLI prompts `[y/N]` unless `--yes` and declines when non-interactive. The untrimmed copy/remux
 fast path returns before asking.
 
-### Why 18.2 MB?
+### Why 19 MB, with a 17.5 target?
 
-Discord's free upload limit is 20 MB (raised from 10 MB in August 2026; Discord Help Center, File
-Attachments FAQ). The target is 18.2 MB, keeping a 1.8 MB margin under 20 MB so VBR and container
-overhead do not push the file over the cap. An untrimmed input at or below 19.5 MiB already fits
-under 20 MB and is copied or remuxed without re-encoding. Earlier releases targeted 8.2 MB under the
-old 10 MB limit; 1.5.1 makes ~19MB the single target.
+Discord's Free Tier limit went from 10 MB to 20 MB on 13 August 2026
+([File Attachments FAQ](https://support.discord.com/hc/en-us/articles/25444343291031-File-Attachments-FAQ)).
+19,000,000 bytes is under 20 MB whether a MB is counted as 1,000,000 or 1,048,576 bytes.
+
+The bitrate formula multiplies by 1024 while FFmpeg's `k` is 1000, so a 17.5 target aims for about
+17.9 million bytes. That leaves about 6% for overshoot before `EncodeJob::run` has to encode again.
 
 ### Tuning Guide
 
 | Change | Effect | Risk |
 |--------|--------|------|
-| `TARGET_FILESIZE_MB` → 19.0 | ~4% higher video bitrate → slightly better quality | Output may exceed 20 MB |
-| `TARGET_FILESIZE_MB` → 17.0 | Safer margin under 20 MB | Softer long clips |
+| `TARGET_FILESIZE_MB` → 18.0 | ~3% higher video bitrate | More clips need a second encode |
+| `TARGET_FILESIZE_MB` → 16.0 | Fewer second encodes | Softer long clips |
 | `AUDIO_BITRATE_KBPS` → 64 | More video budget | Poor audio |
 | `AUDIO_BITRATE_KBPS` → 256 | Better audio | Less video budget |
 
 ### Impact Analysis by Duration
 
 ```text
-30 s:   (18.2 × 8 × 1024) ÷ 30   ≈ 4970 kbps total → 4842 kbps video → Very High
-60 s:   (18.2 × 8 × 1024) ÷ 60   ≈ 2485 kbps total → 2357 kbps video → Very High
-120 s:  (18.2 × 8 × 1024) ÷ 120  ≈ 1242 kbps total → 1114 kbps video → High
-300 s:  (18.2 × 8 × 1024) ÷ 300  ≈  497 kbps total →  369 kbps video → Medium
-600 s:  (18.2 × 8 × 1024) ÷ 600  ≈  248 kbps total →  120 kbps video → Low (above minimum)
-1200 s: (18.2 × 8 × 1024) ÷ 1200 ≈  124 kbps total →   -4 kbps video → ERROR (too long)
+30 s:   (17.5 × 8 × 1024) ÷ 30   = 4779 kbps total → 4651 kbps video → Very High
+60 s:   (17.5 × 8 × 1024) ÷ 60   = 2389 kbps total → 2261 kbps video → Very High
+120 s:  (17.5 × 8 × 1024) ÷ 120  = 1195 kbps total → 1067 kbps video → High
+300 s:  (17.5 × 8 × 1024) ÷ 300  =  478 kbps total →  350 kbps video → Medium
+600 s:  (17.5 × 8 × 1024) ÷ 600  =  239 kbps total →  111 kbps video → Low (above minimum)
+1200 s: (17.5 × 8 × 1024) ÷ 1200 =  119 kbps total →   -9 kbps video → ERROR (too long)
 ```
 
 With Trim, duration is the selected clip length, not the source length: a 10-minute source trimmed
-to 10 s uses the 10 s row (~12,000+ kbps video).
+to 10 s uses the 10 s row (~14,200 kbps video).
 
 ## FFmpeg Parameters
 
@@ -99,6 +101,7 @@ to 10 s uses the 10 s row (~12,000+ kbps video).
 | `-preset` (fallback) | `faster` | Speed/quality balance | `ultrafast`, `veryfast`, `medium` |
 | `-c:v` (GPU) | `h264_nvenc` | GPU encode when probe succeeds | force x264 with env override |
 | `-preset` (GPU) | `p1` | Fastest NVENC preset | `p5`, `p7` slower/better quality |
+| `-multipass` (GPU) | `fullres` | Keeps NVENC closer to the target size | omit: faster, more retries |
 | `-ss` / `-t` | trim range | Single-pass trim (`-ss` before `-i`, `-t` after) | — |
 | `-fps_mode` | `passthrough` | Passthrough frame timing (removed in Fast mode) | — |
 | `-pix_fmt` | `yuv420p` | Force 8-bit H.264 output (10-bit/HDR-safe) | — |
@@ -110,24 +113,24 @@ to 10 s uses the 10 s row (~12,000+ kbps video).
 
 ### Known limitation: NVENC overshoot on long low-bitrate clips
 
-NVENC does not honour very low `-b:v` targets well. Long low-bitrate clips can overshoot the
-18.2 MB target past Discord's 20 MB limit. Use `BORNCOMPRESS_ENCODER=x264` for such clips (or trim
-them shorter, which raises the video target). Measured in the earlier ~9MB mode: a 5 min 10 s
+NVENC does not honour very low `-b:v` targets well. When a long low-bitrate
+clip comes out over 19 MB, `EncodeJob::run` encodes it again with x264. `BORNCOMPRESS_ENCODER=x264`
+skips the NVENC attempt. Measured in the earlier ~9MB mode: a 5 min 10 s
 640×360 input targeting ~88 kbps video produced ~211 kbps (11.82 MB total), past its 10 MB cap.
 
 ## Discord Limits
 
 | Tier | Upload Limit | Video Recommendation |
 |------|-------------|---------------------|
-| Free | 20 MB (10 MB before August 2026) | H.264, AAC, MP4 (~19MB target) |
+| Free | 20 MB (10 MB before August 2026) | H.264, AAC, MP4 (this tool, at most 19 MB) |
 | Nitro Basic | 50 MB | More headroom for quality |
 | Nitro | up to 1 GB | No meaningful compression needed |
 
-This tool targets the Free Tier at ~19MB.
+This tool targets the Free Tier.
 
 ## Common Mistakes
 
-- **Setting `TARGET_FILESIZE_MB` to 20.0** — output will almost certainly exceed 20 MB
+- **Calling `run_ffmpeg` directly for an encode** — skips the 19 MB check; use `EncodeJob::run`
 - **Lowering `AUDIO_BITRATE_KBPS` below 64** — audio becomes hard to understand
 - **Removing the `MIN_VIDEO_BITRATE_KBPS` check** — long clips get near-zero quality silently
 - **Using NVENC for very long low-bitrate clips** — see overshoot note

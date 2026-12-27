@@ -5,8 +5,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use borncompress_core::{
-    CancelFlag, EncodeOptions, Encoder, RunOutcome, build_ffmpeg_command, copy_or_remux,
-    detect_h264_encoder, extract_frame, get_video_duration, run_ffmpeg,
+    CancelFlag, EncodeJob, EncodeOptions, Encoder, MAX_OUTPUT_BYTES, RunOutcome,
+    build_ffmpeg_command, copy_or_remux, detect_h264_encoder, extract_frame, get_video_duration,
+    run_ffmpeg,
 };
 
 fn fake_bin() -> PathBuf {
@@ -155,6 +156,65 @@ fn run_ffmpeg_failure_removes_partial_and_keeps_details() {
     }
     assert!(!output.exists());
     let _ = fs::remove_dir_all(&dir);
+}
+
+fn run_sized_job(name: &str, encoder: Encoder, content: &str) -> (RunOutcome, Option<u64>, usize) {
+    let dir = temp_dir(name);
+    let input = write_input(&dir, "clip.mp4", &format!("DURATION=60\n{content}\n"));
+    let output = dir.join("out.mp4");
+    let job = EncodeJob {
+        ffmpeg: fake_bin(),
+        input,
+        output: output.clone(),
+        duration: 60.0,
+        options: EncodeOptions {
+            encoder,
+            ..EncodeOptions::default()
+        },
+        trim: None,
+    };
+    let mut runs = 0;
+    let outcome = job.run(&CancelFlag::new(), |percent| {
+        runs += usize::from(percent == 0);
+    });
+    let bytes = fs::metadata(&output).ok().map(|meta| meta.len());
+    let _ = fs::remove_dir_all(&dir);
+    (outcome, bytes, runs)
+}
+
+#[test]
+fn normal_nvenc_overshoot_fits_without_a_retry() {
+    let (outcome, bytes, runs) = run_sized_job("fits", Encoder::Nvenc, "NVENC_FACTOR=1.055");
+    assert!(matches!(outcome, RunOutcome::Done { .. }), "{outcome:?}");
+    assert!(bytes.unwrap() <= MAX_OUTPUT_BYTES);
+    assert_eq!(runs, 1);
+}
+
+#[test]
+fn oversized_nvenc_output_is_retried_with_x264() {
+    let (outcome, bytes, runs) = run_sized_job(
+        "nvenc-over",
+        Encoder::Nvenc,
+        "NVENC_FACTOR=2\nX264_FACTOR=1",
+    );
+    assert!(matches!(outcome, RunOutcome::Done { .. }), "{outcome:?}");
+    assert!(bytes.unwrap() <= MAX_OUTPUT_BYTES);
+    assert_eq!(runs, 2);
+}
+
+#[test]
+fn oversized_x264_output_is_retried_at_a_lower_bitrate() {
+    let (outcome, bytes, runs) = run_sized_job("x264-over", Encoder::X264, "X264_FACTOR=1.5");
+    assert!(matches!(outcome, RunOutcome::Done { .. }), "{outcome:?}");
+    assert!(bytes.unwrap() <= MAX_OUTPUT_BYTES);
+    assert_eq!(runs, 2);
+}
+
+#[test]
+fn output_that_cannot_fit_fails_and_is_removed() {
+    let (outcome, bytes, _) = run_sized_job("never-fits", Encoder::X264, "X264_FACTOR=1000");
+    assert!(matches!(outcome, RunOutcome::Failed { .. }), "{outcome:?}");
+    assert_eq!(bytes, None);
 }
 
 #[test]

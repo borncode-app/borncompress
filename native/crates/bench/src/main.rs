@@ -2,7 +2,7 @@
 //!
 //! Reference clip: 20 s, 1920x1080, 30 fps, testsrc2 plus temporal/spatial noise
 //! (so the encoder has real detail to spend bits on). The target bitrate is the
-//! same formula the app uses for an 18.2 MB output.
+//! same formula the app uses.
 //!
 //! Run from the repository root:
 //!
@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 const DURATION: f64 = 20.0;
 const FPS: u32 = 30;
-const TARGET_MB: f64 = 18.2;
+const TARGET_MB: f64 = borncompress_core::TARGET_FILESIZE_MB;
 const AUDIO_KBPS: u32 = 128;
 const VMAF_SECONDS: u32 = 8;
 
@@ -122,21 +122,25 @@ const CONFIGS: &[Config] = &[
             "vbr",
             "-tune",
             "hq",
+            "-multipass",
+            "fullres",
         ],
         note: "GTX 1650",
     },
     Config {
         key: "nvenc_720p",
-        label: "NVENC p5 @ 720p",
+        label: "NVENC p1 @ 720p (Fast mode)",
         video_args: &[
             "-c:v",
             "h264_nvenc",
             "-preset",
-            "p5",
+            "p1",
             "-rc",
             "vbr",
             "-tune",
             "hq",
+            "-multipass",
+            "fullres",
             "-vf",
             "scale=-2:720",
         ],

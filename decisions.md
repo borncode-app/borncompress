@@ -5,6 +5,11 @@
 
 ---
 
+## 2026-12-27: 19 MB hard limit and release hooks (1.5.5)
+
+- **Decision**: `EncodeJob::run` checks every result against 19,000,000 bytes. A larger one is encoded again: NVENC falls back to x264, then x264 lowers its bitrate, up to 4 attempts. The bitrate target goes from 18.2 to 17.5, the copy limit from 19.5 MiB to 19 MB, and NVENC uses `-multipass fullres`. Tracked hooks in `.githooks` run `scripts/check-release.ps1`.
+- **Why**: The app reported success without checking the size. 19.5 MiB is 20.4 million bytes, which is over 20 MB in decimal units. On a 70 s 1080x1920 clip, multipass took NVENC from 19.20 to 18.43 million bytes for 1.4 s more, which avoids a retry. The hooks exist because this work started on a 1.4.4 checkout while 1.5.4 was already published.
+- **Impact**: Closes the NVENC overshoot limitation; an oversized first result costs a second encode. Each clone enables the hooks once with `git config core.hooksPath .githooks`. Every release needs an entry here and under Versioning in `docs/build/build-and-release.md`. Version 1.5.5.
 ## 2026-12-27: Launch through Explorer, title bar icon and remembered Trim volume (1.5.4)
 
 - **Decision**: The context menu extension asks the desktop's Explorer process to start `BornCompress.exe` (`IShellWindows` -> `IShellDispatch2::ShellExecute`), with `ShellExecuteW` as fallback. The title bar shows the BornCompress icon. The Trim bar has a volume slider next to Mute, and level and mute are saved in `settings.json`.

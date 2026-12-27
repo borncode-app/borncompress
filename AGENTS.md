@@ -13,7 +13,7 @@
 | Name | BornCompress |
 | Type | Desktop utility (Windows 10/11, WinUI 3) |
 | Stack | Rust 1.95+, windows-reactor 0.101 (WinUI 3), windows-pickers, windows-sys (Shell + WinHTTP), FFmpeg, WiX 3.11 MSI, C++ shell extension |
-| Version | 1.5.4 |
+| Version | 1.5.5 |
 | License | MIT |
 
 ---
@@ -66,7 +66,7 @@ discord-video-compressor/
 │   │   └── ui-strings.md        # English UI string reference
 │   └── demo/                    # README screenshots
 ├── native/
-│   ├── Cargo.toml               # Workspace (version 1.5.4): core, gui, cli, bench
+│   ├── Cargo.toml               # Workspace (version 1.5.5): core, gui, cli, bench
 │   ├── package.ps1              # cargo build + stage lean dist/
 │   └── crates/
 │       ├── core/                # Compression logic, FFmpeg runner, trim, update, WinHTTP
@@ -81,6 +81,8 @@ discord-video-compressor/
 │   ├── shell/                   # MSI helper scripts: trust cert + register sparse MSIX
 │   └── assets/                  # hero.bmp
 ├── shell_extension/             # Windows COM shell extension (C++) + MSIX script
+├── .githooks/                   # pre-commit / pre-push release checks (core.hooksPath)
+├── scripts/check-release.ps1    # Version, release-note and outdated-checkout checks
 ├── assets/brand/                # borncompress logo, icon, banner (replaces old brand)
 ├── dist/                        # Staged runnable app (gitignored)
 ├── DESIGN.md                    # BornCompress design system
@@ -110,9 +112,10 @@ cargo run --release --manifest-path native\Cargo.toml -p borncompress-bench --bi
 1. **English-only UI, no botsplaining** - all user-facing strings are English; no filler captions, no narration of controls, no disclaimers. Check [[docs/reference/ui-strings]] and `DESIGN.md`.
 2. **FFmpeg only** - no ffprobe. Use `borncompress_core::find_ffmpeg` and handle the missing case (GUI InfoBar, CLI message + exit 1).
 3. **Core owns the rules** - bitrate, trim args, command building, copy threshold, long-video threshold, progress/duration parsing, frame extraction, update logic and cleanup live in `crates/core`; GUI and CLI call them.
-4. **Target output ~19 MB** - 18.2 MB target for Discord's 20 MB free limit (raised from 10 MB in August 2026), with a 19.5 MiB copy/remux limit for untrimmed inputs; keep the constants in `crates/core`, see [[docs/reference/constants]].
+4. **Output never exceeds 19 MB** - Discord's free limit is 20 MB (raised from 10 MB in August 2026). Encode through `EncodeJob::run`, which re-encodes anything over `MAX_OUTPUT_BYTES`; keep the constants in `crates/core`, see [[docs/reference/constants]].
 5. **windows-reactor is pinned** - `=0.101.0` is a preview API with no MediaPlayerElement; trim plays video through `MediaPlayer` frame-server mode into a `SwapChainPanel` (`gui/src/player.rs`), with FFmpeg stills as fallback. Keep UI code thin; blocking work stays on worker threads and returns through `ComponentCompletion`; UI updates only on the UI thread.
-6. **Version + release stay in sync** - `native/Cargo.toml` is the single version source (`1.5.4`); tags are `vX.Y.Z` and must match it; the release workflow uploads `BornCompress-Setup.msi` + `latest.json` for the in-app updater.
+6. **Version + release stay in sync** - `native/Cargo.toml` is the single version source (`1.5.5`); tags are `vX.Y.Z` and must match it; the release workflow uploads `BornCompress-Setup.msi` + `latest.json` for the in-app updater.
+7. **Check the published version first** - run `git fetch --tags` and `git status` before changing code; this checkout can be behind releases made elsewhere. The next version follows the newest tag on GitHub. Record every release under Versioning in [[docs/build/build-and-release]] and in `decisions.md` with the version in the heading. `.githooks` enforces this; enable it once per clone with `git config core.hooksPath .githooks`.
 
 ---
 
@@ -172,7 +175,7 @@ When creating or significantly modifying a feature:
 - **English-only UI, no botsplaining** - see [[docs/reference/ui-strings]] and `DESIGN.md`
 - **FFmpeg required but not in repo** - single `ffmpeg.exe`; see [[docs/integrations/ffmpeg]]
 - **Bitrate formula is approximate** - output may vary; see [[docs/reference/constants]]
-- **NVENC can overshoot on long low-bitrate inputs** - use `BORNCOMPRESS_ENCODER=x264`; see [[docs/reference/constants]]
+- **NVENC can overshoot on long low-bitrate inputs** - `EncodeJob::run` retries with x264 when the result is over 19 MB; see [[docs/reference/constants]]
 - **Context menu is video-only** - never register under `*`; see [[docs/integrations/shell-extension]]
 - **Videos over 5 minutes ask first** - based on the selected trim duration; GUI `ContentDialog`, CLI console prompt / `--yes`
 - **Trim is GUI-only** - CLI has no trim flags yet; trim adds `-ss`/`-t` to the same FFmpeg encode

@@ -88,13 +88,13 @@ unfinished file.
 | :---: | :---: |
 | ![Compressing](docs/demo/app-progress.png) | ![Done](docs/demo/app-done.png) |
 
-**Fast mode** outputs 720p at 30 fps. An untrimmed video that is 19.5 MiB or smaller is copied
+**Fast mode** outputs 720p at 30 fps. An untrimmed video that is 19 MB or smaller is copied
 without re-encoding.
 
 ### Output size
 
-BornCompress targets 18.2 MB, leaving a 1.8 MB margin under Discord's 20 MB free upload limit
-(raised from 10 MB in August 2026).
+Results never exceed 19 MB, which fits Discord's 20 MB free upload limit (raised from 10 MB in August
+2026). A result that comes out larger is compressed again.
 
 ### From the right-click menu
 
@@ -148,10 +148,8 @@ cancelled or FFmpeg missing, `2` failed.
 - **Formats:** `.mp4` `.m4v` `.mkv` `.avi` `.mov` `.webm` `.wmv` `.flv` `.ts` `.mts` `.m2ts` `.mpg` `.mpeg` `.3gp` `.ogv`.
   Formats Windows can't play, such as FLV, show still frames in Trim instead of playback.
 - **Encoder:** NVENC when the graphics card supports it, otherwise x264.
-- **Result over 20 MB:** NVENC can overshoot on long videos. Set the environment variable
-  `BORNCOMPRESS_ENCODER=x264` and compress again.
 
-Encoding a 20-second 1080p clip on a Ryzen 5 5600 with a GTX 1650:
+Encoding a 20-second 1080p clip on a Ryzen 5 5600 with a GTX 1650, measured in 1.5.4:
 
 | Encoder | Time | VMAF | Size |
 | --- | ---: | ---: | ---: |
@@ -179,8 +177,11 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 
 ### Release
 
-1. Set the version in `native/Cargo.toml`.
-2. Push a matching tag, such as `v1.5.4`.
+1. Run `git config core.hooksPath .githooks` once per clone. The hooks reject an outdated checkout and a
+   wrong or unrecorded version.
+2. Set the version in `native/Cargo.toml` and record it in the
+   [release notes](docs/build/build-and-release.md#versioning) and `decisions.md`.
+3. Push a matching tag, such as `v1.5.5`.
 
 The [release workflow](.github/workflows/release.yml) tests, builds and publishes the installer with
 the `latest.json` file that the app's update check reads.

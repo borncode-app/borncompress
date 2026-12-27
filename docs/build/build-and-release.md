@@ -24,8 +24,8 @@ deliberately and rerun the UI checklist.
 cargo test --workspace --manifest-path native\Cargo.toml
 ```
 
-39 tests: 23 core unit (bitrate, target/output name, settings, trim command, duration parsing, 43 recorded
-`parse_ffmpeg_time` cases, copy/cleanup, update manifest/version + local WinHTTP check/download), 8 core
+43 tests: 23 core unit (bitrate, target/output name, settings, trim command, duration parsing, 43 recorded
+`parse_ffmpeg_time` cases, copy/cleanup, update manifest/version + local WinHTTP check/download), 12 core
 integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
 
 ## 2. Stage the app (`native\package.ps1`)
@@ -43,7 +43,7 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
   - `ffmpeg.exe` only (no `ffprobe.exe`)
 - Excludes `*.pdb`, `*.d`, `*.rlib`, `fake-ffmpeg.exe`, `encode-bench.exe` and other `.exe` files.
 - Current output: **39 files, ~163.6 MB** (FFmpeg 9.1 is ~105.5 MiB; runtime + apps ~58 MB).
-- `native\crates\gui\build.rs` embeds the BornCompress icon and version (`1.5.4.0`, read from
+- `native\crates\gui\build.rs` embeds the BornCompress icon and version (`1.5.5.0`, read from
   `CARGO_PKG_VERSION`) via `rc.exe`; warns and skips if `rc.exe` is absent.
 
 ## 3. Build the MSI (`installer\build-msi.ps1`)
@@ -52,7 +52,7 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
 .\installer\build-msi.ps1
 ```
 
-- Reads the version from `native\Cargo.toml` (`1.5.4`) or takes `-Version`.
+- Reads the version from `native\Cargo.toml` (`1.5.5`) or takes `-Version`.
 - Calls `native\package.ps1` if `dist\BornCompress.exe` is missing (`-SkipPackage` to forbid).
 - Downloads WiX Toolset 3.11 binaries to `installer\.tools\wix311` on first use (pinned SHA-256
   `2C1888D5D1DBA377FC7FA14444CF556963747FF9A0A289A3599CF09DA03B9E2E`).
@@ -96,7 +96,7 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
 - Verified (elevated `msiexec /i ... /passive`, UAC accepted):
   - installs 47 files to `C:\Program Files\BornCompress`, creates Public Desktop + All Users Start
     Menu shortcuts, trusts the package cert in `LocalMachine\TrustedPeople`, registers sparse
-    package `1.5.4.0`, and the Windows 11 right-click menu shows **Compress to ~19MB**
+    package `1.5.5.0`, and the Windows 11 right-click menu shows **Compress to ~19MB**
   - upgrading over a per-user 1.4.1 install leaves one copy, one set of shortcuts and one uninstall entry
   - uninstall removes app folder, shortcuts, package, certificate and registry keys
   - `msiexec /a` extracts the staged file list (no ffprobe, no extra executables, only `en-us` locale)
@@ -116,7 +116,7 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
    built/signed with a fresh self-signed cert each run.
 4. Generate `installer\out\latest.json`:
    ```json
-   {"version":"1.5.4","tag":"v1.5.4","msi_url":"https://github.com/borncode-app/discord-video-compressor/releases/download/v1.5.4/BornCompress-Setup.msi","sha256":"…","size":47800000}
+   {"version":"1.5.5","tag":"v1.5.5","msi_url":"https://github.com/borncode-app/discord-video-compressor/releases/download/v1.5.5/BornCompress-Setup.msi","sha256":"…","size":47800000}
    ```
 5. Create the GitHub Release if missing (`gh release create`, generated notes) and upload
    `BornCompress-Setup.msi` + `latest.json` (`gh release upload --clobber`).
@@ -129,9 +129,12 @@ the MSI is per-machine, Windows shows the administrator permission prompt for th
 Release steps for maintainers:
 
 ```powershell
-# 1. bump version in native/Cargo.toml and shell_extension/AppxManifest.xml
-git commit -am "chore: release v1.5.4"
-git tag v1.5.4
+# 0. once per clone: git config core.hooksPath .githooks
+# 1. git fetch --tags; the new version follows the newest published tag, not the local files
+# 2. bump native/Cargo.toml, shell_extension/AppxManifest.xml, AGENTS.md and CLAUDE.md
+# 3. record the version under Versioning below and in a decisions.md heading ending in (X.Y.Z)
+git commit -am "chore: release v1.5.5"
+git tag v1.5.5
 git push origin main --tags
 ```
 
@@ -155,7 +158,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
   On click it runs `BornCompress.exe "<file>"`, which opens the Trim screen for that clip.
 - The extension starts the app through the desktop Explorer (`LaunchFromExplorer`), because children of
   the packaged COM surrogate inherit its package identity and get a gray placeholder taskbar icon.
-- `AppxManifest.xml` version is `1.5.4.0`; bump it with each release. Built artifacts
+- `AppxManifest.xml` version is `1.5.5.0`; bump it with each release. Built artifacts
   (`staging/`, `.msix`, `mapping.txt`, certs) are gitignored.
 - The installed helpers under `shell\` are `register-shell.ps1`, `unregister-shell.ps1`,
   `trust-shell.ps1`, `untrust-shell.ps1` (deferred custom actions) and `remove-per-user.ps1`.
@@ -174,7 +177,21 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 - [ ] README/DESIGN screenshots refreshed if the UI changed
 - [ ] Tag `vX.Y.Z` equal to `Cargo.toml` version; release workflow publishes MSI + latest.json
 
+## Release hooks
+
+`scripts/check-release.ps1` compares the repository with the tags on GitHub.
+
+- `.githooks/pre-commit` rejects a commit when `main` is behind `origin/main`, when the version is older
+  than the newest published tag, when the version differs between `Cargo.toml`, `Cargo.lock`,
+  `AppxManifest.xml`, `AGENTS.md` and `CLAUDE.md`, or when the version has no entry under Versioning
+  and in `decisions.md`. Offline, it compares with local tags.
+- `.githooks/pre-push` runs the same checks on the tagged commit, and requires the tag to match the version
+  and be newer than every published tag.
+
 ## Versioning
+
+`1.5.5` - Results never exceed 19 MB: anything larger is compressed again. NVENC lands closer to the
+target (`-multipass fullres`). Copy limit is 19 MB, down from 19.5 MiB. Release hooks check the version.
 
 `1.5.4` - Context-menu launches go through Explorer, so the app has no package identity and the taskbar
 shows its icon; icon in the title bar; Trim volume slider with remembered level and mute.

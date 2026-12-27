@@ -89,7 +89,30 @@ fn main() {
         let _ = std::io::stderr().flush();
         thread::sleep(Duration::from_millis(5));
     }
+    // `NVENC_FACTOR=` / `X264_FACTOR=` size the output relative to the requested bitrate.
+    let key = if args.iter().any(|arg| arg == "h264_nvenc") {
+        "NVENC_FACTOR="
+    } else {
+        "X264_FACTOR="
+    };
+    let factor = content
+        .lines()
+        .find_map(|line| line.strip_prefix(key)?.trim().parse::<f64>().ok());
+    if let Some(factor) = factor {
+        let kbps = bitrate(&args, "-b:v") + bitrate(&args, "-b:a");
+        let file = fs::File::create(output).unwrap();
+        file.set_len((kbps * 125.0 * duration * factor) as u64)
+            .unwrap();
+        return;
+    }
     fs::write(output, b"fake encoded output").unwrap();
+}
+
+fn bitrate(args: &[String], flag: &str) -> f64 {
+    args.windows(2)
+        .find(|pair| pair[0] == flag)
+        .and_then(|pair| pair[1].trim_end_matches('k').parse().ok())
+        .unwrap_or(0.0)
 }
 
 fn read_duration(path: &str) -> Option<f64> {
