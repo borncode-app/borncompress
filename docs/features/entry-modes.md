@@ -53,7 +53,7 @@ which prefills the file and opens the Trim screen. Auto-update runs once when th
 
 **Triggered by:** `BornCompress-cli.exe <path> [--yes]`.
 
-1. `--help` prints usage (exit 1 without a path); `--version` prints `BornCompress 1.5.13`.
+1. `--help` prints usage (exit 1 without a path); `--version` prints `BornCompress 1.5.14`.
 2. Find FFmpeg; missing → `FFmpeg not found`, exit 1.
 3. Default output `{stem}_compressed_19mb.mp4` next to the input.
 4. Full-length file ≤ 19 MB and copy/remux succeeds → `OK (copied, no re-encode): …`, exit 0.
@@ -86,7 +86,7 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
 
 - Triggered once in `CompressApp::create`; never polled periodically and not run by the CLI.
 - Request: `GET https://github.com/borncode-app/borncompress/releases/latest/download/latest.json`
-  with `User-Agent: BornCompress/1.5.13`. This is a plain download, so it doesn't use the API limit.
+  with `User-Agent: BornCompress/1.5.14`. This is a plain download, so it doesn't use the API limit.
 - If `latest.json` can't be read: `GET https://api.github.com/repos/borncode-app/borncompress/releases/latest`,
   then its `latest.json` or `.msi` asset.
 - If the manifest `version` is newer than `CARGO_PKG_VERSION`: banner `Version X.Y.Z is available`
@@ -113,7 +113,7 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
 
 ### GUI
 - Input filter: `*.mp4;*.mkv;*.avi;*.mov;*.webm;*.m4v;*.wmv;*.flv;*.ts;*.mts;*.m2ts;*.mpg;*.mpeg;*.3gp;*.ogv` plus All files.
-- Output naming: `{stem}_compressed_19mb.mp4` in the input folder or the folder last picked through Save to; Save dialog normalizes the extension to `.mp4`.
+- Output naming: `{stem}_compressed_19mb.mp4` in the input folder or the folder last picked through Save to, with `_2`, `_3` added while that name is taken (checked again when compression starts); Save dialog normalizes the extension to `.mp4`.
 - Drag-drop accepts the first dropped file; ignored while not Idle.
 
 ### CLI / context menu

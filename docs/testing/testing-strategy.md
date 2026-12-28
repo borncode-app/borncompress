@@ -69,7 +69,7 @@ Behaviour comes from the input file content (parallel-safe, no env vars):
 | Area | Tests |
 |------|-------|
 | Bitrate formula / ranges / formatting | `bitrate_matches_python_examples`, `bitrate_ranges_by_duration`, `formats_durations` |
-| Target / output name / settings | `target_and_output_name` (17.5 target, 19 MB output and copy limit, `_compressed_19mb.mp4`), `settings_remember_output_dir_and_fallback` (saved folder, missing folder fallback, bad JSON), `settings_keep_volume_and_output_dir_together`, `saving_beside_the_video_keeps_the_remembered_folder`, `trim_volume_levels_and_mute` |
+| Target / output name / settings | `existing_outputs_get_the_next_free_number`, `target_and_output_name` (17.5 target, 19 MB output and copy limit, `_compressed_19mb.mp4`), `settings_remember_output_dir_and_fallback` (saved folder, missing folder fallback, bad JSON), `settings_keep_volume_and_output_dir_together`, `saving_beside_the_video_keeps_the_remembered_folder`, `trim_volume_levels_and_mute` |
 | GUI helpers | `explorer_select_argument_quotes_only_the_path` (`Show in folder` raw argument for spaced and Thai paths), `drop_files_holds_one_wide_path` (clipboard file list) |
 | Progress parser (43 cases) | `parses_progress_times`, `string_cases_match_the_python_recording` |
 | Duration parsing / ffmpeg-only probe | `parses_ffmpeg_duration_lines`, `video_duration_reads_ffmpeg_output` |
@@ -118,7 +118,7 @@ Run `dist\BornCompress.exe` after `.\native\package.ps1`:
 - [ ] MSI: run elevated (`msiexec /i installer\out\BornCompress-Setup.msi /passive` and accept UAC)
       installs 47 files to `C:\Program Files\BornCompress`, Public Desktop + All Users Start Menu
       shortcuts, uninstall entry, `HKLM\Software\BornCompress\InstallDir`, signer cert in
-      `LocalMachine\TrustedPeople`, sparse shell package `1.5.13.0` registered; Windows 11 main
+      `LocalMachine\TrustedPeople`, sparse shell package `1.5.14.0` registered; Windows 11 main
       right-click menu shows **Compress to ~19MB** and opens Trim. Uninstall removes folder,
       shortcuts, package, cert and registry keys.
 - [ ] Compress on FFmpeg 9.1 succeeds; 10-bit/HDR source encodes to 8-bit H.264.

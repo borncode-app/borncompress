@@ -250,6 +250,19 @@ pub fn default_output_path(input: &Path, output_dir: Option<&Path>) -> PathBuf {
     }
 }
 
+/// `path` when no file has that name yet, otherwise the first free `{stem}_2`, `{stem}_3`, ...
+pub fn free_output_path(path: &Path) -> PathBuf {
+    if !path.exists() {
+        return path.to_path_buf();
+    }
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let extension = path.extension().unwrap_or_default().to_string_lossy();
+    (2u32..)
+        .map(|number| path.with_file_name(format!("{stem}_{number}.{extension}")))
+        .find(|candidate| !candidate.exists())
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
 /// Per-user GUI settings file (`%APPDATA%\BornCompress\settings.json`).
 fn settings_file() -> Option<PathBuf> {
     let appdata = std::env::var_os("APPDATA")?;
@@ -1338,6 +1351,23 @@ mod tests {
             default_output_path(Path::new("clip.mov"), None),
             PathBuf::from("clip_compressed_19mb.mp4")
         );
+    }
+
+    #[test]
+    fn existing_outputs_get_the_next_free_number() {
+        let dir = temp_dir("free-output");
+        fs::create_dir_all(&dir).unwrap();
+        let first = default_output_path(&dir.join("my.clip.mp4"), None);
+        assert_eq!(free_output_path(&first), first);
+        fs::write(&first, b"1").unwrap();
+        let second = dir.join("my.clip_compressed_19mb_2.mp4");
+        assert_eq!(free_output_path(&first), second);
+        fs::write(&second, b"2").unwrap();
+        let third = dir.join("my.clip_compressed_19mb_3.mp4");
+        assert_eq!(free_output_path(&first), third);
+        fs::remove_file(&second).unwrap();
+        assert_eq!(free_output_path(&first), second);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

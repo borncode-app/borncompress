@@ -130,7 +130,7 @@ or timeout falls back to x264. Cached per FFmpeg path. Override: `BORNCOMPRESS_E
 ## Gotchas
 
 - **FFmpeg writes progress to stderr with `\r`** — not stdout/newlines.
-- **`-y` overwrites silently**; output overwrite is intentional.
+- **`-y` overwrites silently**; the GUI passes a free name (`free_output_path`) or one confirmed in the Save dialog; the CLI replaces its fixed name.
 - **VBR overshoots**: target 17.5; `EncodeJob::run` re-encodes any result over 19 MB
   (NVENC falls back to x264, then x264 lowers its bitrate).
 - **No ffprobe**: don't reintroduce `ffprobe.exe` in packaging/scripts.

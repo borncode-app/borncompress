@@ -15,7 +15,7 @@ unfinished output.
 
 ## Context Snapshot
 
-- Hard output limit: 19 MB (`MAX_OUTPUT_BYTES`), under Discord's 20 MB free limit; bitrate target 17.5; output named `{stem}_compressed_19mb.mp4`
+- Hard output limit: 19 MB (`MAX_OUTPUT_BYTES`), under Discord's 20 MB free limit; bitrate target 17.5; output named `{stem}_compressed_19mb.mp4` (the GUI adds `_2`, `_3` when it exists; the CLI replaces it)
 - Single-pass encode; trimming happens in the same pass (`-ss` before `-i`, `-t` after `-i`)
 - Encoder: NVENC p1 when available, x264 `faster` fallback; `-pix_fmt yuv420p` converts 10-bit/HDR sources to 8-bit H.264
 - Inputs ≤ 19 MB (`COPY_MAX_BYTES = 19_000_000`) and **no trim**: copy/remux once FFmpeg can read the duration (corrupt files report an error); a trimmed clip is always encoded

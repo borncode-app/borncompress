@@ -78,7 +78,7 @@ Both undo everything setup had copied.
 ### 1. Choose a video
 
 Drop a file on the window or click **Choose video**. The result is saved next to the original as
-`{name}_compressed_19mb.mp4` unless you change it.
+`{name}_compressed_19mb.mp4` unless you change it. If that file already exists, the next one ends in `_2`, then `_3`.
 
 A folder picked through **Save to** becomes the default output folder for later runs. Check
 **Same folder as the video** to save next to each original instead; uncheck it to go back to your folder.
@@ -210,7 +210,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
    wrong or unrecorded version.
 2. Set the version in `native/Cargo.toml` and record it in the
    [release notes](docs/build/build-and-release.md#versioning) and `decisions.md`.
-3. Push a matching tag, such as `v1.5.13`.
+3. Push a matching tag, such as `v1.5.14`.
 
 The [release workflow](.github/workflows/release.yml) tests, builds and publishes the installer with
 the `latest.json` file that the app's update check reads.

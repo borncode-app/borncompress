@@ -5,7 +5,13 @@
 
 ---
 
-## 2026-12-28: Star count from borncode.app (1.5.13)
+## ## 2026-12-28: Number repeated outputs (1.5.14)
+
+- **Decision**: In the GUI an automatic output name that is taken becomes `{stem}_compressed_19mb_2.mp4`, then `_3`. The name is checked again when compression starts. A name picked in the Save dialog is used as is, because Windows already asked about replacing it.
+- **Why**: Cutting several parts from one video replaced the earlier result without asking. A user lost clips this way.
+- **Impact**: `free_output_path` in core does the numbering. The CLI has no trim and keeps writing the documented fixed name, so scripts that read it still work, and it still replaces an existing file.
+
+2026-12-28: Star count from borncode.app (1.5.13)
 
 - **Decision**: The app reads `stars` from `https://borncode.app/api/downloads` and asks the GitHub API only when that fails. The 6-hour cache stays.
 - **Why**: GitHub allows 60 anonymous API requests an hour per IP address. With the limit used up, a new install showed no count. The website already keeps the download count this way.

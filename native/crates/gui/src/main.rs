@@ -19,7 +19,7 @@ use borncompress_core::{
     TrimRange, TrimVolume, UPDATE_FAILED_ARG, UPDATE_REPO, UPDATED_ARG, UpdateInfo,
     check_for_update, copy_or_remux, default_output_path, detect_h264_encoder, download_update,
     env_flag, extract_frame, fetch_repo_stars, find_ffmpeg, format_count, format_duration,
-    get_video_duration, install_update, load_default_output_dir, load_repo_stars,
+    free_output_path, get_video_duration, install_update, load_default_output_dir, load_repo_stars,
     load_save_beside_video, load_trim_volume, remember_output_dir, remember_repo_stars,
     remember_save_beside_video, remember_trim_volume, remove_partial_output, same_file_path,
     should_copy_source,
@@ -257,6 +257,8 @@ struct CompressApp {
     input: Option<PathBuf>,
     input_size: Option<u64>,
     output: Option<PathBuf>,
+    /// Named in the Save dialog, which asks before replacing a file.
+    output_picked: bool,
     trim: Option<TrimRange>,
     trim_dir: Option<PathBuf>,
     trim_session: u64,
@@ -301,6 +303,7 @@ impl Component for CompressApp {
             input: None,
             input_size: None,
             output: None,
+            output_picked: false,
             trim: None,
             trim_dir: None,
             trim_session: 0,
@@ -406,6 +409,7 @@ impl Component for CompressApp {
                     self.default_output_dir = Some(parent.to_path_buf());
                 }
                 self.output = Some(path);
+                self.output_picked = true;
                 self.error = None;
             }
             Message::OutputPicked(Ok(None)) => {}
@@ -424,6 +428,7 @@ impl Component for CompressApp {
                     self.beside_video = checked;
                     let _ = remember_save_beside_video(checked);
                     self.output = self.input.as_deref().map(|input| self.output_for(input));
+                    self.output_picked = false;
                 }
             }
             Message::Compress => {
@@ -458,10 +463,14 @@ impl Component for CompressApp {
             }
             Message::ConfirmClosed(result) => {
                 close_guard::disarm();
-                let Some(pending) = self.pending.take() else {
+                let Some(mut pending) = self.pending.take() else {
                     return;
                 };
                 if matches!(result, ContentDialogResult::Primary) {
+                    self.refresh_output();
+                    if let Some(output) = &self.output {
+                        pending.job.output = output.clone();
+                    }
                     let cancel = CancelFlag::new();
                     self.cancel_flag = Some(cancel.clone());
                     self.error = None;
@@ -933,12 +942,23 @@ impl CompressApp {
 
     fn output_for(&self, input: &Path) -> PathBuf {
         let remembered = self.default_output_dir.as_deref();
-        default_output_path(input, remembered.filter(|_| !self.beside_video))
+        free_output_path(&default_output_path(
+            input,
+            remembered.filter(|_| !self.beside_video),
+        ))
+    }
+
+    /// Another window may have used the automatic name since it was chosen.
+    fn refresh_output(&mut self) {
+        if !self.output_picked {
+            self.output = self.input.as_deref().map(|input| self.output_for(input));
+        }
     }
 
     fn set_input(&mut self, path: PathBuf) {
         self.input_size = fs::metadata(&path).ok().map(|meta| meta.len());
         self.output = Some(self.output_for(&path));
+        self.output_picked = false;
         self.input = Some(path);
         self.trim = None;
         self.error = None;
@@ -951,6 +971,7 @@ impl CompressApp {
         let Some(input) = self.input.clone() else {
             return;
         };
+        self.refresh_output();
         let Some(output) = self.output.clone() else {
             return;
         };

@@ -1,6 +1,6 @@
 # BornCompress — Design System
 
-This document records the UI design of **BornCompress** (v1.5.13), a native WinUI 3 app for Windows 10 and 11.
+This document records the UI design of **BornCompress** (v1.5.14), a native WinUI 3 app for Windows 10 and 11.
 The brand kit in `assets/brand/` supplies the logo, icons and banner; this file covers how the brand
 is applied inside the app and installer.
 
@@ -79,7 +79,7 @@ The BornCompress wordmark stays inside the brand PNG/SVG assets.
   error InfoBar (+96, or +148 with `Details`), an update banner (+88 / +108 while downloading), the updated InfoBar (+66) and an applied trim (+20);
   resizable, minimum `436 × 300`.
 - **Title bar**: BornCompress icon and name in every state.
-- **Version**: `v1.5.13` at the bottom left, 12 px, 60% opacity, in every state except Trim.
+- **Version**: `v1.5.14` at the bottom left, 12 px, 60% opacity, in every state except Trim.
 - **Feedback**: rounded text button (12 px, 72% opacity) next to the version. Opens `borncode.app/feedback` in the browser.
 - **GitHub link**: rounded button at the bottom right, on the same row: GitHub mark, repository name (12 px,
   72% opacity), amber star (`#F5A60B`) and semibold count. The count comes from GitHub and is hidden until known.
