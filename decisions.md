@@ -5,6 +5,12 @@
 
 ---
 
+## 2026-12-28: Taller icon at small sizes (1.5.15)
+
+- **Decision**: `borncompress.ico` has no empty margin. At 16, 24 and 32 px the mark is stretched to 90% of the height; from 48 px it keeps its real proportions.
+- **Why**: The mark is 1.6 times wider than tall and had a margin, so it covered 14 x 9 px in the right-click menu and looked smaller than its neighbours. Removing the margin alone gives 16 x 10 px.
+- **Impact**: Only the `.ico` changes; the brand PNG and SVG files keep the original shape.
+
 ## 2026-12-28: Attest the installer and fetch FFmpeg from GitHub
 
 - **Decision**: The release workflow signs a build provenance attestation for the MSI with `actions/attest` before publishing. It downloads FFmpeg from the `GyanD/codexffmpeg` GitHub release instead of gyan.dev.

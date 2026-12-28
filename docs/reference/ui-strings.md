@@ -8,7 +8,7 @@
 ## Context Snapshot
 
 - All user-facing strings are English (see `.claude/rules/ui-language.md`)
-- Brand name: **BornCompress**; window title: **BornCompress**; version 1.5.14
+- Brand name: **BornCompress**; window title: **BornCompress**; version 1.5.15
 - Output files use `{name}_compressed_19mb.mp4`, then `_2`, `_3` in the GUI when it exists
 - Copy is deliberately minimal: no helper paragraphs, no status prefixes, no success dialogs,
   no explanation of internal copy/remux behavior
@@ -18,7 +18,7 @@
 | String | Where | Context |
 | --- | --- | --- |
 | `BornCompress` | `window_frame` | Window title |
-| `v{version}` | Bottom left, except Trim | e.g. `v1.5.14` |
+| `v{version}` | Bottom left, except Trim | e.g. `v1.5.15` |
 | `borncode-app/borncompress` + star count | Bottom right, except Trim | Opens the repository; count as `33` or `1.2k`, hidden until known. Automation name `{repo} on GitHub, {count} stars` |
 | `Feedback` | Next to the version, except Trim | Opens `https://borncode.app/feedback?app=borncompress&v={version}` |
 | `Couldn't open the feedback page` / `Go to borncode.app/feedback.` | Error InfoBar | The browser could not be opened |
