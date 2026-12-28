@@ -56,9 +56,38 @@ if ($ShellStageDir) {
     if ($prebuiltPrefix.StartsWith($outPrefix, [StringComparison]::OrdinalIgnoreCase)) {
         throw "-ShellStageDir must not be inside installer\out: $prebuiltShell"
     }
-    foreach ($name in @("CompressVideoExtension.dll", "BornCompressShell.msix", "BornCompressShell.cer", "register-shell.ps1", "unregister-shell.ps1", "trust-shell.ps1", "untrust-shell.ps1", "remove-per-user.ps1")) {
+    foreach ($name in @("CompressVideoExtension.dll", "BornCompressShell.msix", "BornCompressShell.cer")) {
         $source = Join-Path $prebuiltShell $name
         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing prebuilt shell file: $source" }
+    }
+    $msixPath = Join-Path $prebuiltShell "BornCompressShell.msix"
+    $expectedPackageVersion = if ($Version -match '^\d+\.\d+\.\d+$') { "$Version.0" } else { $Version }
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($msixPath)
+    try {
+        $manifestEntry = $zip.Entries | Where-Object { $_.FullName -ieq "AppxManifest.xml" } | Select-Object -First 1
+        if (-not $manifestEntry) { throw "Prebuilt shell MSIX has no AppxManifest.xml: $msixPath" }
+        $reader = New-Object System.IO.StreamReader($manifestEntry.Open())
+        try {
+            $manifestXml = $reader.ReadToEnd()
+        } finally {
+            $reader.Dispose()
+        }
+    } finally {
+        $zip.Dispose()
+    }
+    try {
+        [xml]$manifest = $manifestXml
+    } catch {
+        throw "Could not parse AppxManifest.xml in ${msixPath}: $($_.Exception.Message)"
+    }
+    $identity = $manifest.SelectSingleNode("//*[local-name()='Identity']")
+    if (-not $identity) { throw "AppxManifest.xml has no Identity element: $msixPath" }
+    $manifestVersion = $identity.GetAttribute("Version")
+    if ([string]::IsNullOrWhiteSpace($manifestVersion)) { throw "AppxManifest.xml Identity has no Version attribute: $msixPath" }
+    if ($manifestVersion -ne $expectedPackageVersion) {
+        throw "Prebuilt shell MSIX package version $manifestVersion does not match expected $expectedPackageVersion (MSI version $Version): $msixPath"
     }
 }
 
@@ -70,8 +99,13 @@ $shellStage = Join-Path $outDir "shell"
 New-Item -ItemType Directory -Path $shellStage -Force | Out-Null
 if ($prebuiltShell) {
     Write-Host "Using prebuilt context menu package from $prebuiltShell ..."
-    foreach ($name in @("CompressVideoExtension.dll", "BornCompressShell.msix", "BornCompressShell.cer", "register-shell.ps1", "unregister-shell.ps1", "trust-shell.ps1", "untrust-shell.ps1", "remove-per-user.ps1")) {
+    foreach ($name in @("CompressVideoExtension.dll", "BornCompressShell.msix", "BornCompressShell.cer")) {
         $source = Join-Path $prebuiltShell $name
+        Copy-Item -LiteralPath $source -Destination (Join-Path $shellStage $name) -Force
+    }
+    foreach ($name in @("register-shell.ps1", "unregister-shell.ps1", "trust-shell.ps1", "untrust-shell.ps1", "remove-per-user.ps1")) {
+        $source = Join-Path $installerDir "shell\$name"
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing installer shell helper script: $source" }
         Copy-Item -LiteralPath $source -Destination (Join-Path $shellStage $name) -Force
     }
 } else {
