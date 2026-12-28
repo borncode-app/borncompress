@@ -2,6 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $shell = Join-Path $root 'shell_extension'
+$licenses = Join-Path $PSScriptRoot 'licenses'
 $output = Join-Path $PSScriptRoot 'out'
 $stage = Join-Path $root 'native\target\store\stage'
 $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" |
@@ -27,11 +28,21 @@ try {
 }
 Copy-Item "$shell\Assets\*.png" "$stage\assets"
 Copy-Item "$root\LICENSE" "$stage\LICENSE.txt"
-Copy-Item "$PSScriptRoot\GPL-3.0.txt" $stage
+foreach ($name in @('FFMPEG-COPYING.GPLv2.txt', 'THIRD-PARTY-NOTICES.txt')) {
+    $notice = Join-Path $licenses $name
+    if (-not (Test-Path -LiteralPath $notice -PathType Leaf)) { throw "Missing FFmpeg notice: $notice" }
+    Copy-Item -LiteralPath $notice -Destination (Join-Path $stage $name) -Force
+}
 $info = & "$stage\ffmpeg.exe" -version
-if ($LASTEXITCODE -or $info -match '--enable-nonfree') { throw 'Check FFmpeg distribution rights' }
-@('FFmpeg is a separate executable distributed under the GNU GPL. See GPL-3.0.txt.',
-  'Builds: https://www.gyan.dev/ffmpeg/builds/  Source: https://ffmpeg.org/download.html') + $info |
+if ($LASTEXITCODE) { throw 'FFmpeg -version failed' }
+$releaseTag = "v$version"
+$releaseUrl = "https://github.com/borncode-app/borncompress/releases/tag/$releaseTag"
+$sourceUrl = "https://github.com/borncode-app/borncompress/releases/download/$releaseTag/BornCompress-FFmpeg-source.zip"
+@('FFmpeg is a separate executable distributed under the GNU General Public License, version 2 or later.',
+  'Bundled license: FFMPEG-COPYING.GPLv2.txt',
+  'Bundled third-party notices: THIRD-PARTY-NOTICES.txt',
+  "Release: $releaseUrl",
+  "Corresponding source: $sourceUrl") + $info |
     Set-Content "$stage\FFmpeg-notice.txt" -Encoding utf8
 
 # Keep video types in sync with the MSI extension, with a distinct packaged COM class.

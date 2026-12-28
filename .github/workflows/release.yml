@@ -12,9 +12,31 @@ jobs:
   version:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
       version: ${{ steps.check.outputs.version }}
     steps:
+      - name: Check required Microsoft Store secrets
+        shell: bash
+        env:
+          AZURE_AD_TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
+          AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          SELLER_ID: ${{ secrets.SELLER_ID }}
+        run: |
+          missing=()
+          for name in AZURE_AD_TENANT_ID AZURE_AD_APPLICATION_CLIENT_ID AZURE_AD_APPLICATION_SECRET SELLER_ID; do
+            value="${!name}"
+            if [ -z "${value//[[:space:]]/}" ]; then
+              missing+=("$name")
+            fi
+          done
+          if [ "${#missing[@]}" -ne 0 ]; then
+            echo "::error::Missing required repository secrets for Microsoft Store release: ${missing[*]}"
+            exit 1
+          fi
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Check tag matches workspace version
@@ -32,13 +54,16 @@ jobs:
 
   lean_ffmpeg:
     needs: version
+    permissions:
+      contents: read
     uses: ./.github/workflows/lean-ffmpeg.yml
 
-  release:
+  build:
     needs: [version, lean_ffmpeg]
     runs-on: windows-latest
+    timeout-minutes: 60
     permissions:
-      contents: write
+      contents: read
       id-token: write
       attestations: write
     env:
@@ -125,6 +150,17 @@ jobs:
         shell: pwsh
         run: .\installer\build-msi.ps1 -SkipPackage
 
+      - name: Build Store package
+        shell: pwsh
+        run: .\installer\build-store.ps1
+
+      - name: Verify Store package
+        shell: pwsh
+        run: |
+          $package = "installer\out\BornCompress-$env:VERSION-x64.msix"
+          if (-not (Test-Path -LiteralPath $package -PathType Leaf)) { throw "Missing Store package: $package" }
+          .\installer\test-store.ps1 $package
+
       - name: Generate update manifest
         shell: pwsh
         run: |
@@ -146,6 +182,127 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: installer/out/BornCompress-Setup.msi
+
+      - name: Upload MSI artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-msi
+          path: installer/out/BornCompress-Setup.msi
+          if-no-files-found: error
+
+      - name: Upload update manifest artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-latest-json
+          path: installer/out/latest.json
+          if-no-files-found: error
+
+      - name: Upload Store MSIX artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: store-msix
+          path: installer/out/BornCompress-${{ needs.version.outputs.version }}-x64.msix
+          if-no-files-found: error
+
+  store_submit:
+    needs: [version, build]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      STORE_PRODUCT_ID: 9PMWXT7BL0XF
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Download Store MSIX artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: store-msix
+          path: store-package
+
+      - name: Set up Microsoft Store CLI
+        uses: microsoft/microsoft-store-apppublisher@cc9910a8d59f2eb55bb83df0a3800cf3b5300e0 # v1.4
+        with:
+          version: v0.4.5
+
+      - name: Verify Store package
+        shell: pwsh
+        run: |
+          $package = "store-package\BornCompress-${{ needs.version.outputs.version }}-x64.msix"
+          if (-not (Test-Path -LiteralPath $package -PathType Leaf)) { throw "Missing Store package: $package" }
+          .\installer\test-store.ps1 $package
+
+      - name: Configure Microsoft Store CLI
+        shell: pwsh
+        env:
+          AZURE_AD_TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
+          AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          SELLER_ID: ${{ secrets.SELLER_ID }}
+        run: |
+          & msstore reconfigure --tenantId $env:AZURE_AD_TENANT_ID --sellerId $env:SELLER_ID --clientId $env:AZURE_AD_APPLICATION_CLIENT_ID --clientSecret $env:AZURE_AD_APPLICATION_SECRET
+          if ($LASTEXITCODE -ne 0) { throw "msstore reconfigure failed with exit code $LASTEXITCODE" }
+
+      - name: Submit Microsoft Store package
+        shell: pwsh
+        run: |
+          $package = "store-package\BornCompress-${{ needs.version.outputs.version }}-x64.msix"
+          .\scripts\publish-store.ps1 -ProductId $env:STORE_PRODUCT_ID -Package $package
+
+  publish:
+    needs: [version, lean_ffmpeg, build, store_submit]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Download MSI artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-msi
+          path: installer/out
+
+      - name: Download update manifest artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-latest-json
+          path: installer/out
+
+      - name: Download corresponding-source artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: lean-ffmpeg-source
+          path: corresponding-source
+
+      - name: Verify corresponding-source bundle
+        shell: pwsh
+        env:
+          EXPECTED_SOURCE_SHA256: ${{ needs.lean_ffmpeg.outputs.source_sha256 }}
+        run: |
+          $expected = "$env:EXPECTED_SOURCE_SHA256"
+          if ($expected -cnotmatch '^[0-9a-f]{64}$') { throw "Expected source bundle SHA-256 from lean workflow is not 64 lowercase hex characters: '$expected'" }
+          $bundle = "corresponding-source\BornCompress-FFmpeg-source.zip"
+          if (-not (Test-Path -LiteralPath $bundle -PathType Leaf)) { throw "Missing corresponding-source bundle: $bundle" }
+          $actual = (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash.ToLowerInvariant()
+          if (-not [string]::Equals($actual, $expected, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Downloaded BornCompress-FFmpeg-source.zip SHA-256 mismatch: expected $expected, got $actual"
+          }
+          & .\tools\lean-ffmpeg\verify-source-bundle.ps1 -Path $bundle
+
+      - name: Verify release artifacts match latest.json
+        shell: pwsh
+        run: |
+          $msi = (Resolve-Path "installer\out\BornCompress-Setup.msi").Path
+          $manifest = Get-Content "installer\out\latest.json" -Raw | ConvertFrom-Json
+          if ($manifest.version -ne $env:VERSION) { throw "latest.json version $($manifest.version) does not match $env:VERSION" }
+          $sha = (Get-FileHash $msi -Algorithm SHA256).Hash.ToLower()
+          if ($manifest.sha256 -ne $sha) { throw "latest.json sha256 does not match the MSI" }
+          if ([int64]$manifest.size -ne (Get-Item $msi).Length) { throw "latest.json size does not match the MSI" }
 
       - name: Publish GitHub Release
         shell: pwsh
