@@ -1,26 +1,40 @@
 # Builds the Rust binaries and stages a lean runnable app folder in ..\dist
 param(
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$Store
 )
 
 $ErrorActionPreference = "Stop"
 $nativeDir = $PSScriptRoot
 $repoRoot = Split-Path $nativeDir -Parent
 
+$targetDir = Join-Path $nativeDir "target"
+if ($Store) {
+    if ($SkipBuild) { throw 'Store packaging requires a fresh build' }
+    $targetDir = Join-Path $targetDir 'store'
+}
 if (-not $SkipBuild) {
     Push-Location $nativeDir
     try {
-        cargo build --release --workspace
+        if ($Store) {
+            cargo build --release -p borncompress-gui --features store --target-dir $targetDir
+        } else {
+            cargo build --release --workspace
+        }
         if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
     } finally {
         Pop-Location
     }
 }
 
-$releaseDir = Join-Path $nativeDir "target\release"
+$releaseDir = Join-Path $targetDir "release"
 $distDir = Join-Path $repoRoot "dist"
 
 $required = @("BornCompress.exe", "BornCompress-cli.exe")
+if ($Store) {
+    $distDir = Join-Path $targetDir 'stage'
+    $required = @("BornCompress.exe")
+}
 foreach ($name in $required) {
     if (-not (Test-Path (Join-Path $releaseDir $name))) { throw "$name not found in $releaseDir" }
     # .cargo\config.toml links the C runtime statically; a clean Windows has no VCRUNTIME140.dll.
@@ -51,8 +65,9 @@ Get-ChildItem $releaseDir -Force | ForEach-Object {
     }
     Copy-Item $_.FullName -Destination (Join-Path $distDir $_.Name) -Recurse -Force
 }
-Copy-Item (Join-Path $releaseDir "BornCompress.exe") (Join-Path $distDir "BornCompress.exe") -Force
-Copy-Item (Join-Path $releaseDir "BornCompress-cli.exe") (Join-Path $distDir "BornCompress-cli.exe") -Force
+foreach ($name in $required) {
+    Copy-Item (Join-Path $releaseDir $name) $distDir -Force
+}
 
 # Window icon asset (loaded at runtime by windows-reactor).
 $assetsDir = Join-Path $distDir "assets\brand"
@@ -63,6 +78,8 @@ Copy-Item (Join-Path $repoRoot "assets\brand\borncompress.ico") (Join-Path $asse
 $ffmpeg = Join-Path $repoRoot "ffmpeg.exe"
 if (Test-Path $ffmpeg) {
     Copy-Item $ffmpeg (Join-Path $distDir "ffmpeg.exe") -Force
+} elseif ($Store) {
+    throw 'Store package requires ffmpeg.exe'
 } else {
     Write-Warning "ffmpeg.exe not found in the repository root; the installer needs it"
 }

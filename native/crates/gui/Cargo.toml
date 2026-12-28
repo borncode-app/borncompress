@@ -9,6 +9,9 @@ publish = false
 name = "BornCompress"
 path = "src/main.rs"
 
+[features]
+store = []
+
 [dependencies]
 borncompress-core = { path = "../core" }
 windows-reactor = "=0.101.0"

@@ -14,10 +14,16 @@
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "advapi32.lib")
 
+#ifdef BORNCOMPRESS_STORE
+static HMODULE storeModule;
+static const CLSID CLSID_CompressVideo =
+    {0x50CDFC35, 0x0245, 0x41B7, {0x93, 0x46, 0xAD, 0x24, 0xB7, 0xC6, 0x68, 0x8D}};
+#else
 // {D4A8C520-E1C2-4F3E-9B7A-4A8D6C3E5F21}
 static const CLSID CLSID_CompressVideo =
     {0xD4A8C520, 0xE1C2, 0x4F3E, {0x9B, 0x7A, 0x4A, 0x8D, 0x6C, 0x3E, 0x5F, 0x21}};
 
+#endif
 static LONG g_cRef = 0;
 
 static bool HasVideoExtension(const std::wstring& path) {
@@ -103,6 +109,13 @@ static std::wstring FindRegisteredInstallDir() {
 }
 
 static std::wstring FindAppExe() {
+#ifdef BORNCOMPRESS_STORE
+    std::wstring path(32768, L'\0');
+    DWORD len = GetModuleFileNameW(storeModule, &path[0], static_cast<DWORD>(path.size()));
+    if (!len || len >= path.size()) return L"";
+    path.resize(len);
+    return TryAppDir(path.substr(0, path.find_last_of(L'\\')));
+#else
     std::wstring exe = FindRegisteredInstallDir();
     if (!exe.empty())
         return exe;
@@ -115,6 +128,7 @@ static std::wstring FindAppExe() {
     }
 
     return TryAppDir(L"C:\\Program Files\\BornCompress");
+#endif
 }
 
 // Asks the desktop's Explorer process to start the app. This DLL runs in a packaged COM surrogate
@@ -235,7 +249,9 @@ public:
             std::wstring exe = FindAppExe();
             if (!exe.empty()) {
                 std::wstring args = L"\"" + std::wstring(pName) + L"\"";
+#ifndef BORNCOMPRESS_STORE
                 if (FAILED(LaunchFromExplorer(exe, args)))
+#endif
                     ShellExecuteW(NULL, L"open", exe.c_str(), args.c_str(), NULL, SW_SHOWNORMAL);
             }
             CoTaskMemFree(pName);
@@ -303,6 +319,9 @@ STDAPI DllCanUnloadNow() {
 }
 
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID) {
+#ifdef BORNCOMPRESS_STORE
+    if (reason == DLL_PROCESS_ATTACH) storeModule = hModule;
+#endif
     (void)hModule;
     if (reason == DLL_PROCESS_DETACH && g_cRef != 0) {
         // Cleanup on forced unload

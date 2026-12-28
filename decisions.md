@@ -30,6 +30,17 @@
 - **Why**: The BornCode A1 mark is the approved company logo; the published SVG is the single source for its geometry, gradients and edge, and [borncode.app/DESIGN.md](https://borncode.app/DESIGN.md) is the single source of truth for its colours and tokens. The old wide glossy pyramid and the navy `#182232` / `#245281` palette are retired.
 - **Impact**: Brand artwork and `docs/demo/` screenshots only; no UI strings, behavior or version bump.
 
+---
+
+## Microsoft Store draft for 1.5.15
+
+Build a separate full MSIX with the Partner Center identity. An isolated Cargo
+target keeps the Store startup behavior out of MSI releases. A distinct COM
+class resolves the app beside its packaged DLL to avoid opening the MSI copy.
+See [[docs/build/build-and-release]].
+
+---
+
 ## 2026-12-28: Taller icon at small sizes (1.5.15)
 
 - **Decision**: `borncompress.ico` has no empty margin. At 16, 24 and 32 px the mark is stretched to 90% of the height; from 48 px it keeps its real proportions.

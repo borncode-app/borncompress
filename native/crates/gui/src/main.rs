@@ -330,7 +330,10 @@ impl Component for CompressApp {
             app.open_trim(context);
         }
 
-        // GitHub is contacted once when the app opens, off the UI thread.
+        // Store builds leave updates to Windows and skip network requests at startup.
+        if cfg!(feature = "store") {
+            return app;
+        }
         let completion = context.completion();
         if !stars_fresh {
             thread::spawn(move || {

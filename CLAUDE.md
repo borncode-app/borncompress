@@ -101,6 +101,9 @@ borncompress/
 
 ## Quick Commands
 
+Store draft: `pwsh -File installer/build-store.ps1` creates an unsigned full
+MSIX for Partner Center. See [[docs/build/build-and-release]] for release checks.
+
 ```powershell
 .\native\package.ps1                                  # build workspace + stage dist/
 .\installer\build-msi.ps1                             # -> installer\out\BornCompress-Setup.msi

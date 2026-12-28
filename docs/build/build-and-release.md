@@ -4,6 +4,21 @@
 
 ---
 
+## Microsoft Store draft
+
+Run `pwsh -File installer/build-store.ps1` with the x64 Windows SDK, C++ build
+tools and a redistributable `ffmpeg.exe` in the repository root. The unsigned
+`installer/out/BornCompress-<version>-x64.msix` is for Partner Center product
+`9PMWXT7BL0XF`. The script runs `installer/test-store.ps1` against the archive.
+Store staging is isolated under `native/target/store`; do not run two Store
+builds concurrently. The MSI release workflow is independent.
+
+Before certification, verify the matching FFmpeg and dependency source distribution,
+publish the reviewed [privacy policy](../../PRIVACY.md), and test a signed install
+on a clean Windows desktop: launch, right-click a video, trim, encode, cancel,
+uninstall, and check coexistence with MSI. Store builds omit the CLI and skip
+startup network checks. Only the Store handles application updates.
+
 ## Prerequisites
 
 | Tool | Purpose |
