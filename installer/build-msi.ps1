@@ -42,19 +42,36 @@ if (-not (Test-Path (Join-Path $toolsDir "candle.exe"))) {
 }
 
 $outDir = Join-Path $installerDir "out"
+
+# Resolve and validate a prebuilt shell stage before installer\out is cleared.
+# -ShellStageDir reuses an already built and signed shell stage (for local verification builds).
+$prebuiltShell = $null
+if ($ShellStageDir) {
+    if (-not (Test-Path -LiteralPath $ShellStageDir -PathType Container)) {
+        throw "-ShellStageDir not found or not a directory: $ShellStageDir"
+    }
+    $prebuiltShell = (Resolve-Path -LiteralPath $ShellStageDir).Path
+    $outPrefix = [IO.Path]::GetFullPath($outDir).TrimEnd('\') + '\'
+    $prebuiltPrefix = [IO.Path]::GetFullPath($prebuiltShell).TrimEnd('\') + '\'
+    if ($prebuiltPrefix.StartsWith($outPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "-ShellStageDir must not be inside installer\out: $prebuiltShell"
+    }
+    foreach ($name in @("CompressVideoExtension.dll", "BornCompressShell.msix", "BornCompressShell.cer", "register-shell.ps1", "unregister-shell.ps1", "trust-shell.ps1", "untrust-shell.ps1", "remove-per-user.ps1")) {
+        $source = Join-Path $prebuiltShell $name
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing prebuilt shell file: $source" }
+    }
+}
+
 if (Test-Path $outDir) { Remove-Item $outDir -Recurse -Force }
 New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 
 # Build the signed sparse shell package and stage it with its per-user registration helper.
-# -ShellStageDir reuses an already built and signed shell stage (for local verification builds).
 $shellStage = Join-Path $outDir "shell"
 New-Item -ItemType Directory -Path $shellStage -Force | Out-Null
-if ($ShellStageDir) {
-    $prebuiltShell = (Resolve-Path -LiteralPath $ShellStageDir).Path
+if ($prebuiltShell) {
     Write-Host "Using prebuilt context menu package from $prebuiltShell ..."
     foreach ($name in @("CompressVideoExtension.dll", "BornCompressShell.msix", "BornCompressShell.cer", "register-shell.ps1", "unregister-shell.ps1", "trust-shell.ps1", "untrust-shell.ps1", "remove-per-user.ps1")) {
         $source = Join-Path $prebuiltShell $name
-        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing prebuilt shell file: $source" }
         Copy-Item -LiteralPath $source -Destination (Join-Path $shellStage $name) -Force
     }
 } else {
