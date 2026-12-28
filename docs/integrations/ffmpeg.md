@@ -152,17 +152,31 @@ docker run --rm --name born-lean-task1 -v "${PWD}:/work" -w /work born-lean-ffmp
 pwsh tools/lean-ffmpeg/smoke-test.ps1 -Ffmpeg dist/lean/ffmpeg.exe
 ```
 
-- Base image: `debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979`
-- FFmpeg `9.1` tarball, `dav1d` `6c7bee685677fd997a431302be4fea8ea4017606`, `x264`
+- Base image: `debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979`;
+  apt is pinned to the matching `snapshot.debian.org` timestamp `20261218T000000Z` (`debian` and
+  `debian-security` URLs). `build.sh` prints the compiler, binutils, mingw-w64, nasm and meson
+  versions.
+- FFmpeg `9.1` tarball, `dav1d` `6c7bee685677fd997a431302be4fea8ea4017606` (1.5.5), `x264`
   `31e19f92f00c7003fa115047ce50978bc98c3a0d`, `nv-codec-headers`
-  `88fee5c37318c991a8762d423530f91681e32e3a`, `zlib` `da607da739fa6047df13e66a2af6b8bec7c2a498`;
-  `build.sh` pins and verifies every archive's SHA-256.
+  `88fee5c37318c991a8762d423530f91681e32e3a`, `zlib` `da607da739fa6047df13e66a2af6b8bec7c2a498`
+  (1.3.2); `build.sh` pins and verifies every archive's SHA-256. Component licenses are listed in
+  `tools/lean-ffmpeg/THIRD-PARTY.md`.
+- `ENABLE_SMALL` controls FFmpeg's `--enable-small` size optimization (default `1`; `ENABLE_SMALL=0`
+  omits it and writes `dist\lean-fast\ffmpeg.exe`). `--enable-small` favors size over speed and may
+  cost decode performance; no speed comparison is recorded here.
 - The container mounts only the repository worktree; dependencies are installed inside the container.
+  The Dockerfile and the manual workflow have **not** been run end to end in this trial: the pinned
+  snapshot packages were verified by installing them in a container from the pinned base image and
+  running `build.sh`; the workflow has not run. `workflow_dispatch` workflows only appear once the
+  workflow file is on the default branch.
 - Manual workflow `.github/workflows/lean-ffmpeg.yml` (`workflow_dispatch` only, separate from
-  releases) reruns the same build on Ubuntu, uploads the artifact, and smoke-tests it on Windows.
-- `smoke-test.ps1` generates short H.264 + AAC clips, tests progress, duration probe, x264/AAC encode,
-  MP4 remux, trim, JPEG preview, `lavfi` NVENC probe, feature lists and PE imports. Pass
-  `-StockFfmpeg <full-ffmpeg.exe>` to also decode stock-generated HEVC, VP9, AV1 (`libdav1d`) and
+  releases, test job timeout 15 minutes) reruns the same build on Ubuntu, uploads the artifact, and
+  smoke-tests it on Windows.
+- `smoke-test.ps1` generates short H.264 + AAC clips and tests progress, duration probe, x264/AAC
+  encode, clean decode with `-xerror`, empty stderr and expected frame counts, a corrupted sample,
+  a Thai filename, MP4 remux, trim, JPEG preview, exact encoder allowlist, a full NVENC encode when
+  the probe succeeds, feature lists and PE imports. Pass `-StockFfmpeg <full-ffmpeg.exe>` to also
+  decode stock-generated HEVC (8-bit and 10-bit), VP9, AV1 (default selection and `libdav1d`) and
   MPEG-4/MP3 samples.
 
 ### What is kept
@@ -177,14 +191,19 @@ pwsh tools/lean-ffmpeg/smoke-test.ps1 -Ffmpeg dist/lean/ffmpeg.exe
 ### Limitations
 
 - Experimental and unshipped; adoption needs release/packaging and GPL compliance work.
-- Encoders are limited to `libx264`, `h264_nvenc`, `aac` and `mjpeg`; there is no AV1/VP9/HEVC
-  encoder, no other external codec library, no hardware decoding and no network protocols
-  (`http`, `rtmp`, `tcp`, `prompeg`, etc.).
+- Encoders are limited to `libx264`, `h264_nvenc`, `aac` and `mjpeg` (exact allowlist); there is no
+  AV1/VP9/HEVC encoder, no other external codec library, no hardware decoding and no network
+  protocols (`http`, `rtmp`, `tcp`, `prompeg`, etc.). There is also no bzip2 or LZMA support.
+- `--disable-autodetect` does not build `libvmaf`, so `encode-bench` scoring needs the stock FFmpeg.
 - Default null-output encoders (`wrapped_avframe`, `pcm_s16le`) are dropped, so `-f null -` needs an
   explicit allowed encoder (the NVENC probe already passes `-c:v h264_nvenc`).
+- NVENC minimum driver: the lean build's `nv-codec-headers` (Video Codec SDK 13.0.19, NVENC API 13.0)
+  report Windows driver 570.0 or newer (`570.0` in the lean binary); the stock 9.1 essentials binary
+  reports `610.00` or newer.
 - Only Windows x64 is built; the binary is stripped and much smaller than the stock essentials build
   (~19 MiB vs ~105 MiB), but decode speed and compatibility of every format are not exhaustively
-  tested here.
+  tested here. The GPL v2+ license and component notices are recorded in
+  `tools/lean-ffmpeg/THIRD-PARTY.md`.
 
 ## Troubleshooting
 
