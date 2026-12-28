@@ -116,7 +116,7 @@ Run `dist\BornCompress.exe` after `.\native\package.ps1`:
       `Version X is available`; `Install update` downloads, verifies SHA-256, launches msiexec and
       closes; a bad checksum shows the update error InfoBar.
 - [ ] MSI: run elevated (`msiexec /i installer\out\BornCompress-Setup.msi /passive` and accept UAC)
-      installs 47 files to `C:\Program Files\BornCompress`, Public Desktop + All Users Start Menu
+      installs 49 files to `C:\Program Files\BornCompress`, Public Desktop + All Users Start Menu
       shortcuts, uninstall entry, `HKLM\Software\BornCompress\InstallDir`, signer cert in
       `LocalMachine\TrustedPeople`, sparse shell package `1.5.15.0` registered; Windows 11 main
       right-click menu shows **Compress to ~19MB** and opens Trim. Uninstall removes folder,
@@ -143,6 +143,14 @@ Run `dist\BornCompress.exe` after `.\native\package.ps1`:
 every `v*` tag before building the MSI. For per-PR CI, add a workflow running the same command on
 `windows-latest` with `dtolnay/rust-toolchain@stable`; GUI/MSI smoke tests need a Windows desktop
 session and stay manual.
+
+`.github/workflows/lean-ffmpeg.yml` is a manual workflow that builds the experimental lean
+`ffmpeg.exe` and runs `tools/lean-ffmpeg/smoke-test.ps1` on `windows-latest`. Its CI smoke step
+passes only `-Ffmpeg`, so 10-bit HEVC, VP9, AV1 (default decoder and `libdav1d`) and MPEG-4/MP3
+sample coverage only runs when stock FFmpeg is available (`-StockFfmpeg`), and the full multi-second
+NVENC encode only runs when an NVIDIA GPU is available (otherwise a recognized missing-driver/GPU
+probe skips it). The corrupted-sample check requires the uncorrupted original to decode cleanly
+first and the corrupted copy to fail as a decode error.
 
 ---
 

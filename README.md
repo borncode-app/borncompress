@@ -228,8 +228,6 @@ More detail is in the [documentation](docs/_index.md) and the [design guide](DES
 
 BornCompress is [MIT](LICENSE).
 
-BornCompress includes FFmpeg as a separate program under the GNU General Public License, version 2
-or later. The GPL license text (`FFMPEG-COPYING.GPLv2.txt`) and third-party notices
-(`THIRD-PARTY-NOTICES.txt`) are installed next to `ffmpeg.exe` in `C:\Program Files\BornCompress`.
+BornCompress includes FFmpeg as a separate program under the GNU General Public License.
 
 BornCompress is not affiliated with or endorsed by Discord Inc. Discord is a trademark of Discord Inc.

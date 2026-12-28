@@ -5,6 +5,14 @@
 
 ---
 
+## 2026-12-29: Experimental lean FFmpeg build and GPL handling
+
+- **Decision**: Build an experimental smaller FFmpeg 9.1 (`--enable-small`, static, limited codecs) with `tools/lean-ffmpeg/`; its GPL version 2 or later binary is accompanied by `FFMPEG-COPYING.GPLv2.txt` and `THIRD-PARTY-NOTICES.txt` next to `ffmpeg.exe`. The release workflow verifies the bundled binary against the notices (`ffmpeg -L` must report GPL version 2 or later, `ffmpeg -version` must report FFmpeg 9.1 with the expected configuration flags) before packaging. README states only that BornCompress is MIT and includes FFmpeg as a separate program under the GNU General Public License.
+- **Why**: The stock FFmpeg 9.1 essentials build is about 105 MiB and GPL v3; the lean candidate is about 19-32 MiB with the same app encode paths. Shipping it requires accurate component and embedded-source notices, a matching GPL v2+ binary and its corresponding source.
+- **Impact**: Release switch is pending. `.github/workflows/release.yml` still downloads the stock GPL v3 build, so the new preflight intentionally blocks the next release until that step is replaced with the lean build and the source archives listed in `docs/build/build-and-release.md` are attached. The installer now carries 49 files (two notice files added).
+
+---
+
 ## 2026-12-28: Taller icon at small sizes (1.5.15)
 
 - **Decision**: `borncompress.ico` has no empty margin. At 16, 24 and 32 px the mark is stretched to 90% of the height; from 48 px it keeps its real proportions.

@@ -81,6 +81,7 @@ borncompress/
 │   ├── build-msi.ps1            # Downloads WiX 3.11, generates file fragment, builds MSI
 │   ├── Ui.wxs                   # Installer pages
 │   ├── make-art.ps1             # Renders assets/hero.bmp from the logo
+│   ├── licenses/                # FFmpeg GPL text and third-party notices for ffmpeg.exe
 │   ├── shell/                   # MSI helper scripts: trust cert + register sparse MSIX
 │   └── assets/                  # hero.bmp
 ├── shell_extension/             # Windows COM shell extension (C++) + MSIX script

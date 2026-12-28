@@ -135,6 +135,13 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
 2. Download pinned FFmpeg 9.1 essentials (`ffmpeg-9.1-essentials_build.zip`, SHA-256
    `B9BBBB3ACECE000CBEEC994F856649354E52C773807841E78908374B24D658FD`) from the
    `GyanD/codexffmpeg` GitHub release and copy `ffmpeg.exe` to the repo root.
+   Before any packaging, the workflow verifies the binary against the bundled notices:
+   `ffmpeg.exe -L` must report the GNU General Public License version 2 or later (not version 3),
+   and `ffmpeg.exe -hide_banner -version` must report FFmpeg 9.1 with `--enable-gpl`,
+   `--enable-libx264`, `--enable-libdav1d`, `--enable-zlib`, `--enable-ffnvcodec` and
+   `--enable-nvenc` and without `--enable-version3`; both notice files must exist. The stock GPL v3
+   essentials download currently fails this check, so no package is built until the lean switch
+   lands (see the blocker below).
 3. `cargo test --workspace` -> `native\package.ps1` -> `installer\build-msi.ps1 -SkipPackage`.
    The workflow runner has MSVC and the Windows SDK, so the C++ shell DLL and sparse package are
    built/signed with a fresh self-signed cert each run.
@@ -166,14 +173,48 @@ git tag v1.5.15
 git push origin main --tags
 ```
 
-## Before the next release: lean FFmpeg and its source archives
+## Before the next release: lean FFmpeg, preflight blocker and corresponding source
 
 The installed `FFMPEG-COPYING.GPLv2.txt` and `THIRD-PARTY-NOTICES.txt` describe the lean GPL v2+
 FFmpeg build from `tools/lean-ffmpeg/`. `.github/workflows/release.yml` still downloads the stock
-GPL v3 FFmpeg 9.1 essentials build. The switch to the lean build and attaching its corresponding
-source archives to the GitHub Release (FFmpeg 9.1, x264, dav1d, zlib, nv-codec-headers, and the
-MinGW runtime source packages) must land before the next release, because the notices describe the
-lean build.
+GPL v3 FFmpeg 9.1 essentials build. Its new preflight step (`ffmpeg -L` must report GPL version 2 or
+later; `ffmpeg -version` must report FFmpeg 9.1 with the libraries in the notices) rejects that
+binary before packaging. The release switch and the corresponding-source attachments must land
+before the next release.
+
+Corresponding source checklist for the lean build (attach these to the GitHub Release at the release
+tag):
+
+- [ ] `tools/lean-ffmpeg/build.sh` and `tools/lean-ffmpeg/Dockerfile` as of the release tag, with
+      the other build inputs in `tools/lean-ffmpeg/` (`THIRD-PARTY.md`, `make-notices.py`,
+      `notice-sources.txt`)
+- [ ] FFmpeg 9.1: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+      (SHA-256 `1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433`)
+- [ ] x264 commit `31e19f92f00c7003fa115047ce50978bc98c3a0d`:
+      https://github.com/mirror/x264/archive/31e19f92f00c7003fa115047ce50978bc98c3a0d.tar.gz
+      (SHA-256 `d053c9d86988d6bc78237ca5205865c5ddf99c98ef4cd9927eec8f6d388f6dd9`)
+- [ ] dav1d 1.5.5 commit `6c7bee685677fd997a431302be4fea8ea4017606`:
+      https://github.com/videolan/dav1d/archive/6c7bee685677fd997a431302be4fea8ea4017606.tar.gz
+      (SHA-256 `725d0ebe5bd19316aaaeee84a170b0f6f3930fc7cf53fa0c5bbe3c86ba1c2b15`)
+- [ ] zlib 1.3.2 commit `da607da739fa6047df13e66a2af6b8bec7c2a498`:
+      https://github.com/madler/zlib/archive/da607da739fa6047df13e66a2af6b8bec7c2a498.tar.gz
+      (SHA-256 `b9258cf6254e7f7c37f1cd61dba943a1c5ea3cff5718c789834dac359094f5f7`)
+- [ ] nv-codec-headers commit `88fee5c37318c991a8762d423530f91681e32e3a`:
+      https://github.com/FFmpeg/nv-codec-headers/archive/88fee5c37318c991a8762d423530f91681e32e3a.tar.gz
+      (SHA-256 `a5f838f82e6208505102c2ce257673288846b18092f1f66368340b1338cd93f4`)
+- [ ] MinGW runtime source packages from the pinned `snapshot.debian.org` timestamp
+      `20261218T000000Z` (paths checked HTTP 200 at that snapshot; the archives themselves were not
+      downloaded or hashed):
+      - GCC 14.2.0 / `gcc-14` `14.2.0-19`, which builds libgcc:
+        http://snapshot.debian.org/archive/debian/20261218T000000Z/pool/main/g/gcc-14/gcc-14_14.2.0.orig.tar.gz
+        and
+        http://snapshot.debian.org/archive/debian/20261218T000000Z/pool/main/g/gcc-14/gcc-14_14.2.0-19.debian.tar.xz
+      - `gcc-mingw-w64` `27` packaging source:
+        http://snapshot.debian.org/archive/debian/20261218T000000Z/pool/main/g/gcc-mingw-w64/gcc-mingw-w64_27.tar.xz
+      - `mingw-w64` `12.0.0-5` CRT source:
+        http://snapshot.debian.org/archive/debian/20261218T000000Z/pool/main/m/mingw-w64/mingw-w64_12.0.0.orig.tar.bz2
+        and
+        http://snapshot.debian.org/archive/debian/20261218T000000Z/pool/main/m/mingw-w64/mingw-w64_12.0.0-5.debian.tar.xz
 
 ## 5. Windows 11 modern context menu (MSIX)
 
@@ -203,6 +244,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 
 ## Release Checklist
 
+- [ ] **Release blocker:** the bundled `ffmpeg.exe` passes the release preflight (`-L` reports GPL version 2 or later; `-version` reports FFmpeg 9.1 with the configuration flags in the notices), the lean switch has landed, and the corresponding-source checklist above (including `tools/lean-ffmpeg/build.sh` and `Dockerfile` at the release tag) is attached to the release
 - [ ] `cargo test --workspace --manifest-path native\Cargo.toml` passes
 - [ ] `cargo clippy --workspace --all-targets --manifest-path native\Cargo.toml` is clean
 - [ ] `.\native\package.ps1` succeeds (expect 39 files, ~163.6 MB)

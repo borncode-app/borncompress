@@ -173,11 +173,14 @@ pwsh tools/lean-ffmpeg/smoke-test.ps1 -Ffmpeg dist/lean/ffmpeg.exe
   releases, test job timeout 15 minutes) reruns the same build on Ubuntu, uploads the artifact, and
   smoke-tests it on Windows.
 - `smoke-test.ps1` generates short H.264 + AAC clips and tests progress, duration probe, x264/AAC
-  encode, clean decode with `-xerror`, empty stderr and expected frame counts, a corrupted sample,
-  a Thai filename, MP4 remux, trim, JPEG preview, exact encoder allowlist, a full NVENC encode when
-  the probe succeeds, feature lists and PE imports. Pass `-StockFfmpeg <full-ffmpeg.exe>` to also
-  decode stock-generated HEVC (8-bit and 10-bit), VP9, AV1 (default selection and `libdav1d`) and
-  MPEG-4/MP3 samples.
+  encode, clean decode with `-xerror`, empty stderr and expected frame counts, a corrupted sample
+  that must fail as a decode error after the uncorrupted original decodes cleanly, a Thai filename,
+  MP4 remux, trim, JPEG preview, exact encoder allowlist, a full NVENC encode when the probe
+  succeeds (skipped only on a recognized missing-driver/GPU probe result), feature lists and PE
+  imports. Pass `-StockFfmpeg <full-ffmpeg.exe>` to also decode stock-generated HEVC (8-bit and
+  10-bit), VP9, AV1 (default selection and `libdav1d`) and MPEG-4/MP3 samples. CI runs the smoke
+  test with the lean artifact only: 10-bit/HEVC/VP9/AV1 samples are covered only when stock FFmpeg
+  is available (`-StockFfmpeg`), and the full NVENC encode only when an NVIDIA GPU is available.
 
 ### What is kept
 
