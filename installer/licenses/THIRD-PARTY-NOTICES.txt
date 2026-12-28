@@ -1460,7 +1460,7 @@ from the pinned source archives. Identical notice blocks are reproduced once
 with every compiled file that carries them.
 
 ------------------------------------------------------------------------
-Embedded notice 1 of 80
+Embedded notice 1 of 87
 Sources (1):
   ffmpeg/libavcodec/aacsbr_fixed.c
 ------------------------------------------------------------------------
@@ -1514,7 +1514,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 2 of 80
+Embedded notice 2 of 87
 Sources (1):
   ffmpeg/libavcodec/ac3dec_fixed.c
 ------------------------------------------------------------------------
@@ -1568,7 +1568,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 3 of 80
+Embedded notice 3 of 87
 Sources (3):
   ffmpeg/libavcodec/aom_film_grain_template.c
   dav1d/src/fg_apply_tmpl.c
@@ -1603,7 +1603,7 @@ Sources (3):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 4 of 80
+Embedded notice 4 of 87
 Sources (1):
   ffmpeg/libavcodec/faandct.c
 ------------------------------------------------------------------------
@@ -1628,7 +1628,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 5 of 80
+Embedded notice 5 of 87
 Sources (2):
   ffmpeg/libavcodec/ilbcdata.h
   ffmpeg/libavcodec/ilbcdec.c
@@ -1666,7 +1666,7 @@ Sources (2):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 6 of 80
+Embedded notice 6 of 87
 Sources (1):
   ffmpeg/libavcodec/interplayacm.c
 ------------------------------------------------------------------------
@@ -1691,7 +1691,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 7 of 80
+Embedded notice 7 of 87
 Sources (1):
   ffmpeg/libavcodec/jfdctfst.c
 ------------------------------------------------------------------------
@@ -1759,7 +1759,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 8 of 80
+Embedded notice 8 of 87
 Sources (1):
   ffmpeg/libavcodec/jfdctint_template.c
 ------------------------------------------------------------------------
@@ -1820,7 +1820,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 9 of 80
+Embedded notice 9 of 87
 Sources (1):
   ffmpeg/libavcodec/jpeg2000htdec.c
 ------------------------------------------------------------------------
@@ -1854,7 +1854,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 10 of 80
+Embedded notice 10 of 87
 Sources (1):
   ffmpeg/libavcodec/jrevdct.c
 ------------------------------------------------------------------------
@@ -1918,7 +1918,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 11 of 80
+Embedded notice 11 of 87
 Sources (2):
   ffmpeg/libavcodec/nellymoser.c
   ffmpeg/libavcodec/nellymoser.h
@@ -1951,7 +1951,7 @@ Sources (2):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 12 of 80
+Embedded notice 12 of 87
 Sources (1):
   ffmpeg/libavcodec/nellymoserdec.c
 ------------------------------------------------------------------------
@@ -1983,7 +1983,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 13 of 80
+Embedded notice 13 of 87
 Sources (2):
   ffmpeg/libavcodec/speexdata.h
   ffmpeg/libavcodec/speexdec.c
@@ -2042,7 +2042,7 @@ Sources (2):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 14 of 80
+Embedded notice 14 of 87
 Sources (1):
   ffmpeg/libavcodec/texturedsp.c
 ------------------------------------------------------------------------
@@ -2071,7 +2071,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 15 of 80
+Embedded notice 15 of 87
 Sources (1):
   ffmpeg/libavcodec/vvc/itx_1d.c
 ------------------------------------------------------------------------
@@ -2109,7 +2109,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 16 of 80
+Embedded notice 16 of 87
 Sources (2):
   ffmpeg/libavcodec/x86/vc1dsp_init.c
   ffmpeg/libavcodec/x86/vc1dsp_mmx.c
@@ -2141,7 +2141,7 @@ Sources (2):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 17 of 80
+Embedded notice 17 of 87
 Sources (1):
   ffmpeg/libavcodec/zerocodec.c
 ------------------------------------------------------------------------
@@ -2164,7 +2164,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 18 of 80
+Embedded notice 18 of 87
 Sources (1):
   ffmpeg/libavfilter/af_arnndn.c
 ------------------------------------------------------------------------
@@ -2202,7 +2202,63 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 19 of 80
+Embedded notice 19 of 87
+Sources (1):
+  ffmpeg/libavfilter/af_atempo.c
+------------------------------------------------------------------------
+/**
+ * @file
+ * tempo scaling audio filter -- an implementation of WSOLA algorithm
+ *
+ * Based on MIT licensed yaeAudioTempoFilter.h and yaeAudioFragment.h
+ * from Apprentice Video player by Pavel Koshevoy.
+ * https://sourceforge.net/projects/apprenticevideo/
+ *
+ * An explanation of SOLA algorithm is available at
+ * http://www.surina.net/article/time-and-pitch-scaling.html
+ *
+ * WSOLA is very similar to SOLA, only one major difference exists between
+ * these algorithms.  SOLA shifts audio fragments along the output stream,
+ * where as WSOLA shifts audio fragments along the input stream.
+ *
+ * The advantage of WSOLA algorithm is that the overlap region size is
+ * always the same, therefore the blending function is constant and
+ * can be precomputed.
+ */
+
+------------------------------------------------------------------------
+Embedded notice 20 of 87
+Sources (1):
+  ffmpeg/libavfilter/af_chorus.c
+------------------------------------------------------------------------
+/*
+ * Copyright (c) 1998 Juergen Mueller And Sundry Contributors
+ * This source code is freely redistributable and may be used for
+ * any purpose.  This copyright notice must be maintained.
+ * Juergen Mueller And Sundry Contributors are not responsible for
+ * the consequences of using this software.
+ *
+ * Copyright (c) 2015 Paul B Mahol
+ *
+ * This file is part of FFmpeg.
+ *
+ * FFmpeg is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * FFmpeg is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with FFmpeg; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
+ */
+
+------------------------------------------------------------------------
+Embedded notice 21 of 87
 Sources (1):
   ffmpeg/libavfilter/af_deesser.c
 ------------------------------------------------------------------------
@@ -2229,7 +2285,37 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 20 of 80
+Embedded notice 22 of 87
+Sources (1):
+  ffmpeg/libavfilter/af_earwax.c
+------------------------------------------------------------------------
+/*
+ * Copyright (c) 2011 Mina Nagy Zaki
+ * Copyright (c) 2000 Edward Beingessner And Sundry Contributors.
+ * This source code is freely redistributable and may be used for any purpose.
+ * This copyright notice must be maintained.  Edward Beingessner And Sundry
+ * Contributors are not responsible for the consequences of using this
+ * software.
+ *
+ * This file is part of FFmpeg.
+ *
+ * FFmpeg is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * FFmpeg is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with FFmpeg; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
+ */
+
+------------------------------------------------------------------------
+Embedded notice 23 of 87
 Sources (1):
   ffmpeg/libavfilter/af_hdcd.c
 ------------------------------------------------------------------------
@@ -2265,7 +2351,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 21 of 80
+Embedded notice 24 of 87
 Sources (1):
   ffmpeg/libavfilter/ebur128.c
 ------------------------------------------------------------------------
@@ -2313,7 +2399,7 @@ Sources (1):
 */
 
 ------------------------------------------------------------------------
-Embedded notice 22 of 80
+Embedded notice 25 of 87
 Sources (1):
   ffmpeg/libavfilter/edge_template.c
 ------------------------------------------------------------------------
@@ -2340,7 +2426,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 23 of 80
+Embedded notice 26 of 87
 Sources (3):
   ffmpeg/libavfilter/gblur.h
   ffmpeg/libavfilter/vf_gblur.c
@@ -2374,7 +2460,7 @@ Sources (3):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 24 of 80
+Embedded notice 27 of 87
 Sources (3):
   ffmpeg/libavfilter/median.h
   ffmpeg/libavfilter/median_template.c
@@ -2403,7 +2489,7 @@ Sources (3):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 25 of 80
+Embedded notice 28 of 87
 Sources (1):
   ffmpeg/libavfilter/vf_avgblur.c
 ------------------------------------------------------------------------
@@ -2430,7 +2516,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 26 of 80
+Embedded notice 29 of 87
 Sources (1):
   ffmpeg/libavfilter/vf_bilateral.c
 ------------------------------------------------------------------------
@@ -2458,7 +2544,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 27 of 80
+Embedded notice 30 of 87
 Sources (1):
   ffmpeg/libavfilter/vf_bm3d.c
 ------------------------------------------------------------------------
@@ -2488,7 +2574,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 28 of 80
+Embedded notice 31 of 87
 Sources (1):
   ffmpeg/libavfilter/vf_deband.c
 ------------------------------------------------------------------------
@@ -2516,7 +2602,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 29 of 80
+Embedded notice 32 of 87
 Sources (1):
   ffmpeg/libavfilter/vf_hqx.c
 ------------------------------------------------------------------------
@@ -2539,7 +2625,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 30 of 80
+Embedded notice 33 of 87
 Sources (1):
   ffmpeg/libavfilter/vf_morpho.c
 ------------------------------------------------------------------------
@@ -2569,7 +2655,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 31 of 80
+Embedded notice 34 of 87
 Sources (1):
   ffmpeg/libavformat/aadec.c
 ------------------------------------------------------------------------
@@ -2599,7 +2685,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 32 of 80
+Embedded notice 35 of 87
 Sources (4):
   ffmpeg/libavformat/oggdec.c
   ffmpeg/libavformat/oggdec.h
@@ -2631,7 +2717,7 @@ Sources (4):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 33 of 80
+Embedded notice 36 of 87
 Sources (1):
   ffmpeg/libavformat/oggparsespeex.c
 ------------------------------------------------------------------------
@@ -2660,7 +2746,7 @@ Sources (1):
 **/
 
 ------------------------------------------------------------------------
-Embedded notice 34 of 80
+Embedded notice 37 of 87
 Sources (1):
   ffmpeg/libavformat/oggparsetheora.c
 ------------------------------------------------------------------------
@@ -2689,7 +2775,7 @@ Sources (1):
  **/
 
 ------------------------------------------------------------------------
-Embedded notice 35 of 80
+Embedded notice 38 of 87
 Sources (1):
   ffmpeg/libavutil/adler32.c
 ------------------------------------------------------------------------
@@ -2717,7 +2803,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 36 of 80
+Embedded notice 39 of 87
 Sources (1):
   ffmpeg/libavutil/avsscanf.c
 ------------------------------------------------------------------------
@@ -2745,7 +2831,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 37 of 80
+Embedded notice 40 of 87
 Sources (1):
   ffmpeg/libavutil/fixed_dsp.c
 ------------------------------------------------------------------------
@@ -2797,7 +2883,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 38 of 80
+Embedded notice 41 of 87
 Sources (1):
   ffmpeg/libavutil/fixed_dsp.h
 ------------------------------------------------------------------------
@@ -2849,7 +2935,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 39 of 80
+Embedded notice 42 of 87
 Sources (1):
   ffmpeg/libavutil/mathematics.c
 ------------------------------------------------------------------------
@@ -2884,7 +2970,63 @@ DEALINGS IN THE SOFTWARE.
  */
 
 ------------------------------------------------------------------------
-Embedded notice 40 of 80
+Embedded notice 43 of 87
+Sources (1):
+  ffmpeg/libavutil/sha.c
+------------------------------------------------------------------------
+/*
+ * Copyright (C) 2007 Michael Niedermayer <michaelni@gmx.at>
+ * Copyright (C) 2009 Konstantin Shishkov
+ * based on public domain SHA-1 code by Steve Reid <steve@edmweb.com>
+ * and on BSD-licensed SHA-2 code by Aaron D. Gifford
+ *
+ * This file is part of FFmpeg.
+ *
+ * FFmpeg is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * FFmpeg is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with FFmpeg; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
+ */
+
+------------------------------------------------------------------------
+Embedded notice 44 of 87
+Sources (1):
+  ffmpeg/libavutil/sha512.c
+------------------------------------------------------------------------
+/*
+ * Copyright (C) 2007 Michael Niedermayer <michaelni@gmx.at>
+ * Copyright (C) 2009 Konstantin Shishkov
+ * Copyright (C) 2013 James Almer
+ * based on BSD-licensed SHA-2 code by Aaron D. Gifford
+ *
+ * This file is part of FFmpeg.
+ *
+ * FFmpeg is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * FFmpeg is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with FFmpeg; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
+ */
+
+------------------------------------------------------------------------
+Embedded notice 45 of 87
 Sources (1):
   ffmpeg/libavutil/softfloat_tables.h
 ------------------------------------------------------------------------
@@ -2936,7 +3078,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 41 of 80
+Embedded notice 46 of 87
 Sources (1):
   ffmpeg/libavutil/uuid.c
 ------------------------------------------------------------------------
@@ -2971,7 +3113,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 42 of 80
+Embedded notice 47 of 87
 Sources (2):
   ffmpeg/libavutil/x86/x86inc.asm
   dav1d/src/ext/x86/x86inc.asm
@@ -3000,7 +3142,60 @@ Sources (2):
 ;*****************************************************************************
 
 ------------------------------------------------------------------------
-Embedded notice 43 of 80
+Embedded notice 48 of 87
+Sources (2):
+  ffmpeg/libswresample/dsd2pcm.c
+  ffmpeg/libswresample/dsd2pcm.h
+------------------------------------------------------------------------
+/*
+ * DSD to PCM conversion
+ * based on BSD licensed dsd2pcm by Sebastian Gesemann
+ * Copyright (c) 2009, 2011 Sebastian Gesemann. All rights reserved.
+ * Copyright (c) 2014 Peter Ross
+ *
+ * This file is part of FFmpeg.
+ *
+ * FFmpeg is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * FFmpeg is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with FFmpeg; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA
+ */
+
+------------------------------------------------------------------------
+Embedded notice 49 of 87
+Sources (1):
+  ffmpeg/libswscale/filters.c
+------------------------------------------------------------------------
+/*
+ * Some of the filter code originally derives (via libplacebo/mpv) from Glumpy:
+ * # Copyright (c) 2009-2016 Nicolas P. Rougier. All rights reserved.
+ * # Distributed under the (new) BSD License.
+ * (https://github.com/glumpy/glumpy/blob/master/glumpy/library/build-spatial-filters.py)
+ *
+ * The math underlying each filter function was written from scratch, with
+ * some algorithms coming from a number of different sources, including:
+ * - https://en.wikipedia.org/wiki/Window_function
+ * - https://en.wikipedia.org/wiki/Jinc
+ * - http://vector-agg.cvs.sourceforge.net/viewvc/vector-agg/agg-2.5/include/agg_image_filters.h
+ * - Vapoursynth plugin fmtconv (WTFPL Licensed), which is based on
+ *   dither plugin for avisynth from the same author:
+ *   https://github.com/vapoursynth/fmtconv/tree/master/src/fmtc
+ * - Paul Heckbert's "zoom"
+ * - XBMC: ConvolutionKernels.cpp etc.
+ * - https://github.com/AviSynth/jinc-resize (only used to verify the math)
+ */
+
+------------------------------------------------------------------------
+Embedded notice 50 of 87
 Sources (1):
   x264/common/x86/x86inc.asm
 ------------------------------------------------------------------------
@@ -3028,7 +3223,7 @@ Sources (1):
 ;*****************************************************************************
 
 ------------------------------------------------------------------------
-Embedded notice 44 of 80
+Embedded notice 51 of 87
 Sources (56):
   dav1d/include/common/attributes.h
   dav1d/include/common/bitdepth.h
@@ -3115,7 +3310,7 @@ Sources (56):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 45 of 80
+Embedded notice 52 of 87
 Sources (1):
   dav1d/include/common/frame.h
 ------------------------------------------------------------------------
@@ -3146,7 +3341,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 46 of 80
+Embedded notice 53 of 87
 Sources (4):
   dav1d/include/compat/gcc/stdatomic.h
   dav1d/include/compat/msvc/stdatomic.h
@@ -3180,7 +3375,7 @@ Sources (4):
 */
 
 ------------------------------------------------------------------------
-Embedded notice 47 of 80
+Embedded notice 54 of 87
 Sources (23):
   dav1d/include/dav1d/dav1d.h
   dav1d/src/cdf.c
@@ -3234,7 +3429,7 @@ Sources (23):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 48 of 80
+Embedded notice 55 of 87
 Sources (2):
   dav1d/include/dav1d/headers.h
   dav1d/include/dav1d/picture.h
@@ -3267,7 +3462,7 @@ Sources (2):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 49 of 80
+Embedded notice 56 of 87
 Sources (1):
   dav1d/include/dav1d/version.h
 ------------------------------------------------------------------------
@@ -3298,7 +3493,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 50 of 80
+Embedded notice 57 of 87
 Sources (2):
   dav1d/src/cpu.h
   dav1d/src/x86/filmgrain.h
@@ -3331,7 +3526,7 @@ Sources (2):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 51 of 80
+Embedded notice 58 of 87
 Sources (1):
   dav1d/src/ctx.c
 ------------------------------------------------------------------------
@@ -3363,7 +3558,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 52 of 80
+Embedded notice 59 of 87
 Sources (3):
   dav1d/src/intra_edge.c
   dav1d/src/intra_edge.h
@@ -3397,7 +3592,7 @@ Sources (3):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 53 of 80
+Embedded notice 60 of 87
 Sources (3):
   dav1d/src/itx_1d.c
   dav1d/src/itx_1d.h
@@ -3431,7 +3626,7 @@ Sources (3):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 54 of 80
+Embedded notice 61 of 87
 Sources (3):
   dav1d/src/mem.c
   dav1d/src/refmvs.c
@@ -3465,7 +3660,7 @@ Sources (3):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 55 of 80
+Embedded notice 62 of 87
 Sources (3):
   dav1d/src/pal.c
   dav1d/src/pal.h
@@ -3499,7 +3694,7 @@ Sources (3):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 56 of 80
+Embedded notice 63 of 87
 Sources (13):
   dav1d/src/x86/cdef16_avx2.asm
   dav1d/src/x86/filmgrain16_sse.asm
@@ -3541,7 +3736,7 @@ Sources (13):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 57 of 80
+Embedded notice 64 of 87
 Sources (4):
   dav1d/src/x86/cdef16_avx512.asm
   dav1d/src/x86/filmgrain16_avx512.asm
@@ -3574,7 +3769,7 @@ Sources (4):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 58 of 80
+Embedded notice 65 of 87
 Sources (1):
   dav1d/src/x86/cdef16_sse.asm
 ------------------------------------------------------------------------
@@ -3606,7 +3801,7 @@ Sources (1):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 59 of 80
+Embedded notice 66 of 87
 Sources (4):
   dav1d/src/x86/cdef_avx2.asm
   dav1d/src/x86/cpuid.asm
@@ -3639,7 +3834,7 @@ Sources (4):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 60 of 80
+Embedded notice 67 of 87
 Sources (4):
   dav1d/src/x86/cdef_avx512.asm
   dav1d/src/x86/ipred_avx512.asm
@@ -3672,7 +3867,7 @@ Sources (4):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 61 of 80
+Embedded notice 68 of 87
 Sources (1):
   dav1d/src/x86/cdef_sse.asm
 ------------------------------------------------------------------------
@@ -3703,7 +3898,7 @@ Sources (1):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 62 of 80
+Embedded notice 69 of 87
 Sources (1):
   dav1d/src/x86/filmgrain16_avx2.asm
 ------------------------------------------------------------------------
@@ -3733,9 +3928,10 @@ Sources (1):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 63 of 80
-Sources (1):
+Embedded notice 70 of 87
+Sources (2):
   dav1d/src/x86/filmgrain_avx2.asm
+  dav1d/src/x86/filmgrain_common.asm
 ------------------------------------------------------------------------
 ; Copyright © 2019-2022, VideoLAN and dav1d authors
 ; Copyright © 2019-2022, Two Orioles, LLC
@@ -3763,7 +3959,7 @@ Sources (1):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 64 of 80
+Embedded notice 71 of 87
 Sources (1):
   dav1d/src/x86/filmgrain_sse.asm
 ------------------------------------------------------------------------
@@ -3793,7 +3989,7 @@ Sources (1):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 65 of 80
+Embedded notice 72 of 87
 Sources (1):
   dav1d/src/x86/ipred16_avx512.asm
 ------------------------------------------------------------------------
@@ -3823,7 +4019,7 @@ Sources (1):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 66 of 80
+Embedded notice 73 of 87
 Sources (6):
   dav1d/src/x86/ipred_avx2.asm
   dav1d/src/x86/ipred_sse.asm
@@ -3858,7 +4054,7 @@ Sources (6):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 67 of 80
+Embedded notice 74 of 87
 Sources (1):
   dav1d/src/x86/itx16_avx2.asm
 ------------------------------------------------------------------------
@@ -3889,7 +4085,7 @@ Sources (1):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 68 of 80
+Embedded notice 75 of 87
 Sources (1):
   dav1d/src/x86/itx16_avx512.asm
 ------------------------------------------------------------------------
@@ -3919,7 +4115,7 @@ Sources (1):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 69 of 80
+Embedded notice 76 of 87
 Sources (1):
   dav1d/src/x86/itx16_sse.asm
 ------------------------------------------------------------------------
@@ -3952,7 +4148,7 @@ Sources (1):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 70 of 80
+Embedded notice 77 of 87
 Sources (1):
   dav1d/src/x86/itx_avx512.asm
 ------------------------------------------------------------------------
@@ -3982,7 +4178,7 @@ Sources (1):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 71 of 80
+Embedded notice 78 of 87
 Sources (1):
   dav1d/src/x86/lf_mask.asm
 ------------------------------------------------------------------------
@@ -4011,7 +4207,7 @@ Sources (1):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 72 of 80
+Embedded notice 79 of 87
 Sources (1):
   dav1d/src/x86/lf_mask.h
 ------------------------------------------------------------------------
@@ -4042,7 +4238,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 73 of 80
+Embedded notice 80 of 87
 Sources (2):
   dav1d/src/x86/looprestoration_sse.asm
   dav1d/src/x86/mc_sse.asm
@@ -4074,7 +4270,7 @@ Sources (2):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 74 of 80
+Embedded notice 81 of 87
 Sources (1):
   dav1d/src/x86/mc.h
 ------------------------------------------------------------------------
@@ -4106,7 +4302,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 75 of 80
+Embedded notice 82 of 87
 Sources (1):
   dav1d/src/x86/mc_avx2.asm
 ------------------------------------------------------------------------
@@ -4136,7 +4332,7 @@ Sources (1):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 76 of 80
+Embedded notice 83 of 87
 Sources (1):
   dav1d/src/x86/msac.asm
 ------------------------------------------------------------------------
@@ -4166,7 +4362,7 @@ Sources (1):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 77 of 80
+Embedded notice 84 of 87
 Sources (1):
   dav1d/src/x86/msac.h
 ------------------------------------------------------------------------
@@ -4198,7 +4394,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 78 of 80
+Embedded notice 85 of 87
 Sources (1):
   dav1d/src/x86/pal.asm
 ------------------------------------------------------------------------
@@ -4228,7 +4424,7 @@ Sources (1):
 ; SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ------------------------------------------------------------------------
-Embedded notice 79 of 80
+Embedded notice 86 of 87
 Sources (1):
   dav1d/src/x86/refmvs.h
 ------------------------------------------------------------------------
@@ -4260,7 +4456,7 @@ Sources (1):
  */
 
 ------------------------------------------------------------------------
-Embedded notice 80 of 80
+Embedded notice 87 of 87
 Sources (1):
   zlib/zlib.h
 ------------------------------------------------------------------------

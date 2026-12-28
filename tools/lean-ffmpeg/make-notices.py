@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Generate the FFmpeg license and third-party notices bundled with BornCompress.
 
-Reads the pinned source archives in build/lean/ and the Debian package copyright
-files in build/lean/mingw-doc/ (copied from the pinned build image), then writes:
+Reads the pinned source archives in build/lean/ (verifying every SHA-256 first)
+and the Debian package copyright files in build/lean/mingw-doc/ (extracted from
+the pinned build image by extract-mingw-doc.sh), then writes:
 
   installer/licenses/FFMPEG-COPYING.GPLv2.txt
   installer/licenses/THIRD-PARTY-NOTICES.txt
 
 The embedded-notice appendix scans the compiled source files listed in
-notice-sources.txt (FFmpeg, x264, dav1d, zlib), extracts every comment block with
-a permissive-license clause verbatim from the archives, and prints identical
+notice-sources.txt (FFmpeg, x264, dav1d, zlib), extracts every comment block
+with a permissive-license clause verbatim from the archives, and prints identical
 blocks once with all files that carry them.
 
 Usage (from anywhere):
@@ -19,35 +20,28 @@ Usage (from anywhere):
 
 from pathlib import Path
 import re
+import sys
 import tarfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from notice_common import (  # noqa: E402
+    ARCHIVES,
+    extract_notice_blocks,
+    verify_archive,
+    verify_sha256,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "build" / "lean"
 OUTDIR = ROOT / "installer" / "licenses"
-OUTDIR.mkdir(parents=True, exist_ok=True)
 
-ARCHIVES = {
-    "ffmpeg": ("ffmpeg.tar.xz", "ffmpeg-9.1"),
-    "x264": (
-        "x264.tar.gz",
-        "x264-31e19f92f00c7003fa115047ce50978bc98c3a0d",
-    ),
-    "dav1d": (
-        "dav1d.tar.gz",
-        "dav1d-6c7bee685677fd997a431302be4fea8ea4017606",
-    ),
-    "zlib": (
-        "zlib.tar.gz",
-        "zlib-da607da739fa6047df13e66a2af6b8bec7c2a498",
-    ),
+NOTICE_PROJECTS = ("ffmpeg", "x264", "dav1d", "zlib")
+
+MINGW_DOC_SHA256 = {
+    "gcc-mingw-w64-base.copyright.txt": "f891d7e0c56f503a92c7258d540b3d8215852d8387cbca8f1f07c6f4b6e67da6",
+    "mingw-w64-common.copyright.txt": "50e5bb66d222c7d4692c2d13670ddcd3664779358e389a026b69a0e0e18e7be5",
+    "GPL-3.txt": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
 }
-
-CLAUSE_RE = re.compile(
-    rb"Permission is hereby granted|Permission to use, copy, modify|"
-    rb"Redistribution and use in source and binary forms|Permission is granted|"
-    rb"Boost Software License",
-    re.I,
-)
 
 
 def tar_bytes(name, member):
@@ -57,48 +51,6 @@ def tar_bytes(name, member):
 
 def section(title):
     return ("\n\n" + "=" * 72 + "\n" + title + "\n" + "=" * 72 + "\n").encode()
-
-
-def extract_notice_blocks(data):
-    """Return comment blocks containing a permissive-license clause, verbatim."""
-    lines = data.splitlines(keepends=True)
-    blocks = []
-    i = 0
-    while i < len(lines):
-        stripped = lines[i].lstrip()
-        if stripped.startswith(b"/*"):
-            start = i
-            j = i
-            while j < len(lines) and b"*/" not in lines[j]:
-                j += 1
-            if j < len(lines):
-                block = b"".join(lines[start : j + 1])
-                if CLAUSE_RE.search(block):
-                    blocks.append(block)
-                i = j + 1
-                continue
-        elif stripped.startswith(b";"):
-            start = i
-            j = i
-            while j < len(lines) and lines[j].lstrip().startswith(b";"):
-                j += 1
-            block = b"".join(lines[start:j])
-            if CLAUSE_RE.search(block):
-                blocks.append(block)
-            i = j
-            continue
-        elif stripped.startswith(b"//"):
-            start = i
-            j = i
-            while j < len(lines) and lines[j].lstrip().startswith(b"//"):
-                j += 1
-            block = b"".join(lines[start:j])
-            if CLAUSE_RE.search(block):
-                blocks.append(block)
-            i = j
-            continue
-        i += 1
-    return blocks
 
 
 def notice_key(block):
@@ -111,7 +63,7 @@ def notice_key(block):
 
 def read_notice_sources():
     manifest = Path(__file__).resolve().parent / "notice-sources.txt"
-    sources = {name: [] for name in ARCHIVES}
+    sources = {name: [] for name in NOTICE_PROJECTS}
     current = None
     for raw in manifest.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
@@ -132,7 +84,8 @@ def read_notice_sources():
 
 
 def archive_members(project, rel_paths):
-    archive_name, prefix = ARCHIVES[project]
+    meta = ARCHIVES[project]
+    archive_name, prefix = meta["filename"], meta["prefix"]
     wanted = {f"{prefix}/{rel}": rel for rel in rel_paths}
     found = {}
     with tarfile.open(BUILD / archive_name, "r:*") as archive:
@@ -166,29 +119,51 @@ def collect_embedded_notices():
     return [notices[key] for key in order], counts
 
 
-ffmpeg_gpl = tar_bytes("ffmpeg.tar.xz", "ffmpeg-9.1/COPYING.GPLv2")
-(OUTDIR / "FFMPEG-COPYING.GPLv2.txt").write_bytes(ffmpeg_gpl)
+def verify_inputs():
+    """Verify every archive and Debian doc file before any output is written."""
+    for project in ("ffmpeg", "x264", "dav1d", "nv", "zlib"):
+        try:
+            verify_archive(project, BUILD)
+        except ValueError as error:
+            raise SystemExit(str(error))
+    for name, expected in MINGW_DOC_SHA256.items():
+        path = BUILD / "mingw-doc" / name
+        try:
+            verify_sha256(path, expected, f"MinGW documentation file {path}")
+        except ValueError as error:
+            raise SystemExit(
+                f"{error}\n"
+                "Run tools/lean-ffmpeg/extract-mingw-doc.sh (called by "
+                "tools/lean-ffmpeg/build.sh) inside the pinned builder container "
+                "to refresh build/lean/mingw-doc/."
+            )
+
+
+verify_inputs()
+
+ffmpeg_gpl = tar_bytes(ARCHIVES["ffmpeg"]["filename"], f"{ARCHIVES['ffmpeg']['prefix']}/COPYING.GPLv2")
 
 dav1d_copying = tar_bytes(
-    "dav1d.tar.gz",
-    "dav1d-6c7bee685677fd997a431302be4fea8ea4017606/COPYING",
+    ARCHIVES["dav1d"]["filename"],
+    f"{ARCHIVES['dav1d']['prefix']}/COPYING",
 )
 zlib_license = tar_bytes(
-    "zlib.tar.gz",
-    "zlib-da607da739fa6047df13e66a2af6b8bec7c2a498/LICENSE",
+    ARCHIVES["zlib"]["filename"],
+    f"{ARCHIVES['zlib']['prefix']}/LICENSE",
 )
 
+nv_prefix = ARCHIVES["nv"]["prefix"]
 nv_members = [
-    ("nvEncodeAPI.h", "nv-codec-headers-88fee5c37318c991a8762d423530f91681e32e3a/include/ffnvcodec/nvEncodeAPI.h"),
-    ("dynlink_cuviddec.h", "nv-codec-headers-88fee5c37318c991a8762d423530f91681e32e3a/include/ffnvcodec/dynlink_cuviddec.h"),
-    ("dynlink_nvcuvid.h", "nv-codec-headers-88fee5c37318c991a8762d423530f91681e32e3a/include/ffnvcodec/dynlink_nvcuvid.h"),
-    ("dynlink_cuda.h", "nv-codec-headers-88fee5c37318c991a8762d423530f91681e32e3a/include/ffnvcodec/dynlink_cuda.h"),
-    ("dynlink_loader.h", "nv-codec-headers-88fee5c37318c991a8762d423530f91681e32e3a/include/ffnvcodec/dynlink_loader.h"),
+    ("nvEncodeAPI.h", f"{nv_prefix}/include/ffnvcodec/nvEncodeAPI.h"),
+    ("dynlink_cuviddec.h", f"{nv_prefix}/include/ffnvcodec/dynlink_cuviddec.h"),
+    ("dynlink_nvcuvid.h", f"{nv_prefix}/include/ffnvcodec/dynlink_nvcuvid.h"),
+    ("dynlink_cuda.h", f"{nv_prefix}/include/ffnvcodec/dynlink_cuda.h"),
+    ("dynlink_loader.h", f"{nv_prefix}/include/ffnvcodec/dynlink_loader.h"),
 ]
 
 nv_blocks = []
 for display, member in nv_members:
-    data = tar_bytes("nv.tar.gz", member)
+    data = tar_bytes(ARCHIVES["nv"]["filename"], member)
     end = data.index(b"*/") + 2
     nv_blocks.append(b"-- " + display.encode() + b" --\n" + data[:end] + b"\n")
 
@@ -295,6 +270,8 @@ for index, entry in enumerate(embedded, 1):
     if not entry["block"].endswith(b"\n"):
         out += b"\n"
 
+OUTDIR.mkdir(parents=True, exist_ok=True)
+(OUTDIR / "FFMPEG-COPYING.GPLv2.txt").write_bytes(ffmpeg_gpl)
 (OUTDIR / "THIRD-PARTY-NOTICES.txt").write_bytes(bytes(out))
 print("wrote", OUTDIR / "FFMPEG-COPYING.GPLv2.txt", len(ffmpeg_gpl))
 print("wrote", OUTDIR / "THIRD-PARTY-NOTICES.txt", len(out))

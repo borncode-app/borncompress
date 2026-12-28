@@ -6,3 +6,8 @@ assets/** linguist-documentation
 # Git runs these with sh, which rejects CRLF.
 .githooks/* text eol=lf
 tools/lean-ffmpeg/*.sh text eol=lf
+tools/lean-ffmpeg/Dockerfile text eol=lf
+
+# Keep notice outputs and the scan manifest byte-identical on Windows checkouts.
+installer/licenses/*.txt text eol=lf
+tools/lean-ffmpeg/notice-sources.txt text eol=lf

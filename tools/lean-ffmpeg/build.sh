@@ -5,6 +5,7 @@
 #       bash /work/tools/lean-ffmpeg/build.sh
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="${ROOT:-/work}"
 BUILD_DIR="$ROOT/build/lean"
 SRC_DIR="$BUILD_DIR/src"
@@ -39,6 +40,9 @@ STRIP="x86_64-w64-mingw32-strip"
 CROSS_PREFIX="x86_64-w64-mingw32-"
 
 mkdir -p "$BUILD_DIR"
+exec > >(tee "$BUILD_DIR/build.log") 2>&1
+
+ROOT="$ROOT" bash "$SCRIPT_DIR/extract-mingw-doc.sh"
 
 echo "== toolchain =="
 "$CC" --version | sed -n '1p'
