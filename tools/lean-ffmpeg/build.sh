@@ -33,6 +33,13 @@ X264_SHA256="d053c9d86988d6bc78237ca5205865c5ddf99c98ef4cd9927eec8f6d388f6dd9"
 ZLIB_COMMIT="da607da739fa6047df13e66a2af6b8bec7c2a498"
 ZLIB_SHA256="b9258cf6254e7f7c37f1cd61dba943a1c5ea3cff5718c789834dac359094f5f7"
 
+# Keep these package version pins in sync with the Debian source files in
+# tools/lean-ffmpeg/make-source-bundle.py (gcc-14_14.2.0-19, gcc-mingw-w64_27,
+# mingw-w64_12.0.0-5).
+GCC_DEB_VERSION="14.2.0-19"
+GCC_MINGW_W64_VERSION="27"
+MINGW_W64_VERSION="12.0.0-5"
+
 CC="x86_64-w64-mingw32-gcc"
 AR="x86_64-w64-mingw32-ar"
 RANLIB="x86_64-w64-mingw32-ranlib"
@@ -52,11 +59,44 @@ meson --version
 if command -v dpkg-query >/dev/null 2>&1; then
     dpkg-query -W -f='${Package} ${Version}\n' \
         gcc-mingw-w64-x86-64-win32 \
+        gcc-mingw-w64-x86-64-win32-runtime \
+        gcc-mingw-w64-base \
+        gcc-14 \
         binutils-mingw-w64-x86-64 \
         mingw-w64-x86-64-dev \
+        mingw-w64-common \
         nasm \
         meson
 fi
+
+check_source_version() {
+    local package="$1" expected="$2" label="$3" actual
+    if ! actual="$(dpkg-query -W -f='${source:Version}' "$package" 2>/dev/null)"; then
+        echo "ERROR: installed $label package $package is missing; expected source version $expected pinned in make-source-bundle.py" >&2
+        exit 1
+    fi
+    if [ "$actual" != "$expected" ]; then
+        echo "ERROR: installed $label package $package source version $actual does not match pinned $expected in make-source-bundle.py" >&2
+        exit 1
+    fi
+}
+if ! command -v dpkg-query >/dev/null 2>&1; then
+    echo "ERROR: dpkg-query is required to verify the pinned toolchain package versions" >&2
+    exit 1
+fi
+check_source_version gcc-14 "$GCC_DEB_VERSION" "GCC"
+check_source_version gcc-mingw-w64-x86-64-win32 "$GCC_MINGW_W64_VERSION" "gcc-mingw-w64"
+check_source_version gcc-mingw-w64-x86-64-win32-runtime "$GCC_MINGW_W64_VERSION" "gcc-mingw-w64 runtime"
+check_source_version gcc-mingw-w64-base "$GCC_MINGW_W64_VERSION" "gcc-mingw-w64 base"
+check_source_version mingw-w64-x86-64-dev "$MINGW_W64_VERSION" "mingw-w64"
+check_source_version mingw-w64-common "$MINGW_W64_VERSION" "mingw-w64 common"
+gcc_mingw_binary_version="$(dpkg-query -W -f='${Version}' gcc-mingw-w64-x86-64-win32 2>/dev/null || true)"
+expected_gcc_mingw_binary="$GCC_DEB_VERSION+$GCC_MINGW_W64_VERSION"
+if [[ "$gcc_mingw_binary_version" != "$expected_gcc_mingw_binary" && "$gcc_mingw_binary_version" != "$expected_gcc_mingw_binary"+b* ]]; then
+    echo "ERROR: installed gcc-mingw-w64-x86-64-win32 version '$gcc_mingw_binary_version' does not match pinned GCC $GCC_DEB_VERSION + gcc-mingw-w64 $GCC_MINGW_W64_VERSION" >&2
+    exit 1
+fi
+echo "Toolchain package versions match make-source-bundle.py pins"
 echo "ENABLE_SMALL=$ENABLE_SMALL OUT_DIR=$OUT_DIR JOBS=$JOBS"
 
 fetch() {

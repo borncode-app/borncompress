@@ -17,20 +17,30 @@ RUN rm -f /etc/apt/sources.list.d/debian.sources \
         'Components: main' \
         'Signed-By: /usr/share/keyrings/debian-archive-keyring.pgp' \
         > /etc/apt/sources.list.d/debian.sources \
-    && apt-get -o Acquire::Check-Valid-Until=false update \
-    && apt-get install -y --no-install-recommends \
-        binutils-mingw-w64-x86-64 \
-        build-essential \
-        ca-certificates \
-        curl \
-        file \
-        gcc-mingw-w64-x86-64-win32 \
-        meson \
-        mingw-w64-x86-64-dev \
-        nasm \
-        ninja-build \
-        pkg-config \
-        xz-utils \
+    && for attempt in 1 2 3 4 5; do \
+           if apt-get -o Acquire::Check-Valid-Until=false update \
+              && apt-get install -y --no-install-recommends \
+                   binutils-mingw-w64-x86-64 \
+                   build-essential \
+                   ca-certificates \
+                   curl \
+                   file \
+                   gcc-mingw-w64-x86-64-win32 \
+                   meson \
+                   mingw-w64-x86-64-dev \
+                   nasm \
+                   ninja-build \
+                   pkg-config \
+                   xz-utils; then \
+               break; \
+           fi; \
+           if [ "$attempt" = "5" ]; then \
+               echo "apt-get failed after 5 attempts" >&2; \
+               exit 1; \
+           fi; \
+           echo "apt-get failed (attempt $attempt); retrying in $((attempt * 5))s" >&2; \
+           sleep $((attempt * 5)); \
+       done \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /work
