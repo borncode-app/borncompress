@@ -280,7 +280,7 @@ try {
     $sourceDuration = Get-DurationSeconds $probeText
     Assert-Check ($null -ne $sourceDuration -and $sourceDuration -gt 1.8 -and $sourceDuration -lt 2.4) ("probe duration ~2s (" + $sourceDuration + ")")
 
-    [void](Assert-DecodeClean "decode H.264 + AAC MP4" $sourceMp4 60)
+    $sourceDecode = Assert-DecodeClean "decode H.264 + AAC MP4" $sourceMp4 60
 
     $thaiInput = Join-Path $work "วิดีโอทดสอบ-เสียงไทย.mp4"
     Copy-Item -LiteralPath $sourceMp4 -Destination $thaiInput
@@ -295,7 +295,15 @@ try {
     for ($i = $corruptOffset; $i -lt $corruptOffset + $corruptLength; $i++) { $sourceBytes[$i] = 0xFF }
     [IO.File]::WriteAllBytes($corrupted, $sourceBytes)
     $corruptedResult = Get-DecodeCheckResult -Path $corrupted -ExpectedFrames 60
-    Assert-Check (-not $corruptedResult.Ok) ("corrupted sample rejected (frames " + $corruptedResult.Frames + "/60, exit " + $corruptedResult.Code + ", stderr " + $(if ($corruptedResult.ErrorOutput.Length -gt 0) { "non-empty" } else { "empty" }) + ")")
+    $corruptedDiagnostic = $corruptedResult.ErrorOutput
+    $decodeErrorPattern = '(?i)(Invalid data found when processing input|Error while decoding|Invalid NAL|concealing|corrupt|Error submitting packet|Failed to decode|decode_slice_header error|non-existing PPS|no frame!)'
+    $unrelatedFailurePattern = '(?i)(No such file or directory|Permission denied|Unrecognized option|Option .* not found|Invalid argument|At least one output file|Trailing option|Error opening input)'
+    $corruptedIsDecodeError = $sourceDecode.Ok -and (-not $corruptedResult.Ok) -and ($corruptedResult.Code -ne 0) -and ($corruptedDiagnostic.Length -gt 0) -and ($corruptedDiagnostic -match $decodeErrorPattern) -and ($corruptedDiagnostic -notmatch $unrelatedFailurePattern)
+    Assert-Check $corruptedIsDecodeError ("corrupted sample rejected as decode error (original clean: " + $sourceDecode.Ok + ", frames " + $corruptedResult.Frames + "/60, exit " + $corruptedResult.Code + ", stderr " + $(if ($corruptedDiagnostic.Length -gt 0) { "non-empty" } else { "empty" }) + ")")
+    if (-not $corruptedIsDecodeError) {
+        Write-Host ("Corrupted sample diagnostics: original clean=" + $sourceDecode.Ok + ", exit " + $corruptedResult.Code + ", frames " + $corruptedResult.Frames + "/60")
+        if ($corruptedDiagnostic.Length -gt 0) { Write-Host $corruptedDiagnostic }
+    }
 
     if ($probeResult.Ok -and (-not $probeResult.Succeeded)) {
         $script:Skipped++
