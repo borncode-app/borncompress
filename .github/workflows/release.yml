@@ -45,6 +45,28 @@ jobs:
           $exe = Get-ChildItem ffmpeg -Recurse -Filter ffmpeg.exe | Select-Object -First 1
           Copy-Item $exe.FullName .\ffmpeg.exe -Force
 
+      - name: Verify FFmpeg matches bundled notices
+        shell: pwsh
+        run: |
+          $license = (& .\ffmpeg.exe -L 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw "ffmpeg -L failed with exit code $LASTEXITCODE" }
+          $expectedLicense = '(?s)GNU General Public License.*?either version 2 of the License, or\s+\(at your option\) any later version'
+          if ($license -notmatch $expectedLicense -or $license -match 'either version 3 of the License') {
+            throw "ffmpeg.exe is not GPL version 2 or later; FFMPEG-COPYING.GPLv2.txt and THIRD-PARTY-NOTICES.txt describe the lean GPL v2+ build"
+          }
+          $versionText = (& .\ffmpeg.exe -hide_banner -version 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw "ffmpeg -version failed with exit code $LASTEXITCODE" }
+          if ($versionText -notmatch '(?m)^ffmpeg version 9\.1 Copyright ') { throw "ffmpeg.exe is not FFmpeg 9.1" }
+          $config = ($versionText -split "`r?`n" | Where-Object { $_ -match '^\s*configuration: ' } | Select-Object -First 1)
+          if (-not $config) { throw "ffmpeg.exe -version did not print a configuration line" }
+          foreach ($flag in @('--enable-gpl', '--enable-libx264', '--enable-libdav1d', '--enable-zlib', '--enable-ffnvcodec', '--enable-nvenc')) {
+            if ($config -notmatch ('(^|\s)' + [regex]::Escape($flag) + '(\s|$)')) { throw "ffmpeg.exe configuration is missing $flag required by the bundled notices" }
+          }
+          if ($config -match '(^|\s)--enable-version3(\s|$)') { throw "ffmpeg.exe enables GPL version 3 (--enable-version3)" }
+          foreach ($notice in @('installer\licenses\FFMPEG-COPYING.GPLv2.txt', 'installer\licenses\THIRD-PARTY-NOTICES.txt')) {
+            if (-not (Test-Path -LiteralPath $notice -PathType Leaf)) { throw "Missing bundled FFmpeg notice: $notice" }
+          }
+
       - name: Test
         shell: pwsh
         run: cargo test --workspace --manifest-path native\Cargo.toml
@@ -85,7 +107,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "${{ github.ref_name }}"
-          $notes = "BornCompress is MIT licensed. BornCompress includes FFmpeg as a separate program under the GNU General Public License, version 2 or later. The GPL license text (FFMPEG-COPYING.GPLv2.txt) and third-party notices (THIRD-PARTY-NOTICES.txt) are installed next to ffmpeg.exe in C:\Program Files\BornCompress."
+          $notes = "BornCompress is MIT licensed. BornCompress includes FFmpeg as a separate program under the GNU General Public License."
           gh release view $tag *> $null
           if ($LASTEXITCODE -ne 0) {
             gh release create $tag --title "BornCompress $env:VERSION" --generate-notes --notes $notes
