@@ -43,10 +43,10 @@ right-click menu for video files.
    The hash must match the SHA-256 on the VirusTotal page and the one next to the file on the release page.
    If a single byte of the file changes, the hash changes too.
 
-Version 1.5.13, scanned on December 28, 2026: 0 of 60 security vendors flagged the installer.
-[See the live result](https://www.virustotal.com/gui/file/c048a62da7058a3590b8b5da9d456cebf2d90a6ae752e6a1a4b8c2293d6b89fa).
+Version 1.5.14, scanned on December 28, 2026: 0 of 62 security vendors flagged the installer.
+[See the live result](https://www.virustotal.com/gui/file/e0cba8f8e46f9d93e0c89d89c660672df594c8c98b72507739d7ba3ade28f5ce).
 
-<img src="docs/demo/virustotal-1.5.13.png" width="760" alt="VirusTotal result for the 1.5.13 installer: 0 of 60 vendors flagged it">
+<img src="docs/demo/virustotal-1.5.14.png" width="760" alt="VirusTotal result for the 1.5.14 installer: 0 of 62 vendors flagged it">
 
 The installer isn't signed with a paid Windows certificate, so SmartScreen may still show a warning.
 
