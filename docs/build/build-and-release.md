@@ -61,7 +61,10 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
 - Calls `native\package.ps1` if `dist\BornCompress.exe` is missing (`-SkipPackage` to forbid).
 - Downloads WiX Toolset 3.11 binaries to `installer\.tools\wix311` on first use (pinned SHA-256
   `2C1888D5D1DBA377FC7FA14444CF556963747FF9A0A289A3599CF09DA03B9E2E`).
-- Calls `shell_extension\build_msix.ps1 -Version`:
+- Copies `installer\licenses\FFMPEG-COPYING.GPLv2.txt` and `installer\licenses\THIRD-PARTY-NOTICES.txt`
+  into `$DistDir`, so both install next to `ffmpeg.exe`.
+- Calls `shell_extension\build_msix.ps1 -Version` unless `-ShellStageDir <dir>` is passed (reuses an
+  already built and signed shell stage for local verification):
   - compiles `CompressVideoExtension.dll` (`build_cpp.bat` locates MSVC via `vswhere`, static `/MT`)
   - creates/reuses a self-signed `CN=DiscordVideoCompressor` certificate (`.pfx`/`.cer` are gitignored)
   - stages only `AppxManifest.xml` + logos and packs a ~19 KB sparse package (`MakeAppx /nv`)
@@ -71,8 +74,8 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
   `unregister-shell.ps1`, `trust-shell.ps1`, `untrust-shell.ps1`, `remove-per-user.ps1`.
 - Generates `installer\out\Files.wxs` (deterministic IDs, one component per file plus the root
   shell DLL and the `shell\` folder) and compiles `installer\BornCompress.wxs` + `Ui.wxs`.
-- Output: `installer\out\BornCompress-Setup.msi` (**~49.4 MB**, embedded CAB, mszip; **47 files**
-  installed).
+- Output: `installer\out\BornCompress-Setup.msi` (**~49.4 MB**, embedded CAB, mszip; **49 files**
+  installed, including the two FFmpeg license/notice files).
 - Per-machine MSI (`InstallScope=perMachine`, `Platform=x64`; Windows shows UAC):
   - installs to `C:\Program Files\BornCompress`
   - All Users Start Menu shortcut and Public Desktop shortcut `BornCompress`
@@ -163,6 +166,15 @@ git tag v1.5.15
 git push origin main --tags
 ```
 
+## Before the next release: lean FFmpeg and its source archives
+
+The installed `FFMPEG-COPYING.GPLv2.txt` and `THIRD-PARTY-NOTICES.txt` describe the lean GPL v2+
+FFmpeg build from `tools/lean-ffmpeg/`. `.github/workflows/release.yml` still downloads the stock
+GPL v3 FFmpeg 9.1 essentials build. The switch to the lean build and attaching its corresponding
+source archives to the GitHub Release (FFmpeg 9.1, x264, dav1d, zlib, nv-codec-headers, and the
+MinGW runtime source packages) must land before the next release, because the notices describe the
+lean build.
+
 ## 5. Windows 11 modern context menu (MSIX)
 
 ```powershell
@@ -194,7 +206,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 - [ ] `cargo test --workspace --manifest-path native\Cargo.toml` passes
 - [ ] `cargo clippy --workspace --all-targets --manifest-path native\Cargo.toml` is clean
 - [ ] `.\native\package.ps1` succeeds (expect 39 files, ~163.6 MB)
-- [ ] `.\installer\build-msi.ps1` succeeds (~49.4 MB, 47 files installed); elevated install/uninstall is clean; click through install, maintenance and uninstall
+- [ ] `.\installer\build-msi.ps1` succeeds (~49.4 MB, 49 files installed); elevated install/uninstall is clean; click through install, maintenance and uninstall
 - [ ] Smoke test `dist\BornCompress.exe` (empty, pick/drop, trim + apply + compress to ~19MB, Save to remembered across restart, copy path, Done `Show in folder` selects the output in its real folder even when the path has spaces, cancel, close mid-encode, long warning, error details, light/dark, update banner with local feed)
 - [ ] Smoke test `dist\BornCompress-cli.exe` (copy path, encode, `--yes`, `--version`, error codes)
 - [ ] `cargo run --release --manifest-path native\Cargo.toml -p borncompress-bench --bin encode-bench` if encoding changed
