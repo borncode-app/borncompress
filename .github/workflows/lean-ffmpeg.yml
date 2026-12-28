@@ -9,6 +9,9 @@ on:
       ffmpeg_sha256:
         description: SHA-256 of the built ffmpeg.exe
         value: ${{ jobs.build.outputs.ffmpeg_sha256 }}
+      source_sha256:
+        description: SHA-256 of the corresponding-source bundle
+        value: ${{ jobs.build.outputs.source_sha256 }}
 
 permissions:
   contents: read
@@ -19,6 +22,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       ffmpeg_sha256: ${{ steps.hash.outputs.ffmpeg_sha256 }}
+      source_sha256: ${{ steps.hash.outputs.source_sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -32,9 +36,26 @@ jobs:
       - name: Cross-build lean ffmpeg.exe
         run: docker run --rm --name born-lean-task1 -v "$PWD:/work" -w /work -e JOBS=4 born-lean-ffmpeg-builder bash tools/lean-ffmpeg/build.sh
 
-      - name: Compute ffmpeg.exe SHA-256
+      # These steps read root-owned build/lean outputs from the container but only
+      # write runner-owned installer/licenses files (and no bytecode), so the
+      # container's ownership cannot block the notice check.
+      - name: Check clean-build notices match committed files
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          set -euo pipefail
+          python3 tools/lean-ffmpeg/scan-notice-sources.py --check
+          python3 tools/lean-ffmpeg/make-notices.py
+          if ! git diff --exit-code -- installer/licenses; then
+            echo "::error::installer/licenses differs from make-notices.py output for this clean build"
+            exit 1
+          fi
+
+      - name: Compute artifact SHA-256
         id: hash
-        run: echo "ffmpeg_sha256=$(sha256sum dist/lean/ffmpeg.exe | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "ffmpeg_sha256=$(sha256sum dist/lean/ffmpeg.exe | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          echo "source_sha256=$(sha256sum dist/BornCompress-FFmpeg-source.zip | awk '{print $1}')" >> "$GITHUB_OUTPUT"
 
       - name: Report artifacts
         run: |
@@ -47,6 +68,7 @@ jobs:
           name: lean-ffmpeg
           path: dist/lean/ffmpeg.exe
           if-no-files-found: error
+          overwrite: true
 
       - name: Upload corresponding-source artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -54,6 +76,7 @@ jobs:
           name: lean-ffmpeg-source
           path: dist/BornCompress-FFmpeg-source.zip
           if-no-files-found: error
+          overwrite: true
 
   test:
     needs: build
