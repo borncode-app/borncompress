@@ -10,6 +10,8 @@ A native app for Windows 10 and 11, built with Rust and WinUI 3.
 
 [Get it from Microsoft Store](https://apps.microsoft.com/detail/9PMWXT7BL0XF) · [Install](#install) · [Use](#use) · [Command line](#command-line) · [Build](#build)
 
+<sub>or [download the .msi installer](https://github.com/borncode-app/borncompress/releases/latest/download/BornCompress-Setup.msi)</sub>
+
 <img src="docs/demo/app-trim.png" width="760" alt="Trimming a two-minute video down to ten seconds">
 
 </div>
