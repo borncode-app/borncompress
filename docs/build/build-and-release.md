@@ -201,7 +201,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 - [ ] MSIX version bumped with the app; elevated install trusts the cert, registers the sparse package, the Windows 11 right-click menu shows **Compress to ~19MB**, and clicking it opens Trim with the BornCompress icon in the taskbar (no gray placeholder)
 - [ ] README/DESIGN screenshots refreshed if the UI changed
 - [ ] Tag `vX.Y.Z` equal to `Cargo.toml` version; release workflow publishes MSI + latest.json
-- [ ] Scan the MSI downloaded from the GitHub Release (not a local build) on virustotal.com; add the real result, link and screenshot to the release notes, and the result and link to README, including any detections
+- [ ] Scan the MSI downloaded from the GitHub Release (not a local build) on virustotal.com; add the real result, link and screenshot to the release notes, including any detections. README holds only the steps, no per-version results
 
 ## Release hooks
 

@@ -34,10 +34,7 @@ right-click menu for video files.
 ### Check your download
 
 GitHub calculates the SHA-256 of every file on the
-[release page](https://github.com/borncode-app/borncompress/releases/latest) and shows it next to the file:
-
-<img src="docs/demo/github-sha256.png" width="760" alt="SHA-256 next to BornCompress-Setup.msi on the GitHub release page">
-
+[release page](https://github.com/borncode-app/borncompress/releases/latest) and shows it next to the file.
 Run this in PowerShell and compare. If a single byte of the file changes, the hash changes too.
 
 ```powershell
@@ -52,7 +49,7 @@ gh attestation verify "$HOME\Downloads\BornCompress-Setup.msi" -R borncode-app/b
 ```
 
 To scan it for viruses, upload the file to [VirusTotal](https://www.virustotal.com/gui/home/upload).
-Version 1.5.14 on December 28, 2026: [0 of 62 security vendors flagged it](https://www.virustotal.com/gui/file/e0cba8f8e46f9d93e0c89d89c660672df594c8c98b72507739d7ba3ade28f5ce).
+Our own scan result is on the release page.
 
 The installer isn't signed with a paid Windows certificate, so SmartScreen may still show a warning.
 
