@@ -6,7 +6,7 @@
 
 **Trim a video, compress it to ~19MB, share it on Discord.**
 
-A native Windows app built with Rust and WinUI 3.
+A native app for Windows 10 and 11, built with Rust and WinUI 3.
 
 [Download](https://github.com/borncode-app/borncompress/releases/latest/download/BornCompress-Setup.msi) · [Install](#install) · [Use](#use) · [Command line](#command-line) · [Build](#build)
 
@@ -15,6 +15,8 @@ A native Windows app built with Rust and WinUI 3.
 </div>
 
 ## Install
+
+Works on Windows 10 and Windows 11. Windows 10 needs version 1.5.13 or newer.
 
 Download [`BornCompress-Setup.msi`](https://github.com/borncode-app/borncompress/releases/latest/download/BornCompress-Setup.msi)
 and open it. It installs to `C:\Program Files\BornCompress` (Windows asks for administrator permission
@@ -125,6 +127,7 @@ Results never exceed 19 MB, which fits Discord's 20 MB free upload limit (raised
 ### From the right-click menu
 
 **Compress to ~19MB** opens the clip on the Trim screen. It only appears on video files.
+On Windows 10 it sits below **Play**.
 
 <img src="docs/demo/context-menu-video.png" width="300" alt="Compress to ~19MB in the Windows 11 right-click menu">
 

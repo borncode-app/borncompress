@@ -1,6 +1,6 @@
 # BornCompress — Design System
 
-This document records the UI design of **BornCompress** (v1.5.13), a native Windows 11 WinUI 3 app.
+This document records the UI design of **BornCompress** (v1.5.13), a native WinUI 3 app for Windows 10 and 11.
 The brand kit in `assets/brand/` supplies the logo, icons and banner; this file covers how the brand
 is applied inside the app and installer.
 
@@ -21,7 +21,7 @@ Source of truth in code:
 
 ## 1. Direction
 
-A small, single-purpose Windows 11 utility that looks like it shipped with the OS: one window,
+A small, single-purpose Windows 10/11 utility that looks like it shipped with the OS: one window,
 Fluent controls, Mica surface, Windows light/dark theme. The BornCompress identity lives in the
 app icon, the installer art and the brand mark/wordmark, not in painted cards or decorative chrome.
 

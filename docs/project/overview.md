@@ -30,7 +30,7 @@ Releases for updates on launch.
 | Packaging | Cargo + `native/package.ps1` | Stages lean self-contained `dist\` (no ffprobe, no unused WebView2) |
 | Installer | WiX 3.11 MSI (`installer/`) | Per-machine (UAC), `C:\Program Files\BornCompress`, Start Menu + Desktop shortcuts, registers sparse context-menu MSIX |
 | Auto-update | GitHub Releases + `latest.json` | Launch check, SHA-256 verified MSI, `msiexec /passive` |
-| Shell extension | C++ COM DLL + sparse MSIX | Native Windows 11 modern context menu, installed by the MSI |
+| Shell extension | C++ COM DLL + sparse MSIX | Native Windows 11 modern context menu, installed by the MSI; Windows 10 gets a registry command instead |
 | License | MIT | Open, permissive |
 
 ## Entry Points
