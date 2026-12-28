@@ -11,6 +11,7 @@ New-Item -ItemType Directory -Path $work -Force | Out-Null
 
 $script:Passed = 0
 $script:Failed = 0
+$script:Skipped = 0
 
 function Assert-Check {
     param([bool]$Condition, [string]$Name)
@@ -25,21 +26,34 @@ function Assert-Check {
 
 function Invoke-Ffmpeg {
     param([string]$Exe, [string[]]$Arguments)
-    $previous = $ErrorActionPreference
-    $ErrorActionPreference = "Continue"
-    try {
-        $lines = & $Exe @Arguments 2>&1 | ForEach-Object { "$_" }
-        $code = $LASTEXITCODE
-    } finally {
-        $ErrorActionPreference = $previous
+    $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+    $startInfo.FileName = $Exe
+    $startInfo.UseShellExecute = $false
+    $startInfo.RedirectStandardInput = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $startInfo.CreateNoWindow = $true
+    foreach ($argument in $Arguments) {
+        $startInfo.ArgumentList.Add($argument)
     }
-    [pscustomobject]@{ Code = $code; Text = ($lines -join "`n") }
+    $process = [System.Diagnostics.Process]::new()
+    $process.StartInfo = $startInfo
+    [void]$process.Start()
+    $process.StandardInput.Close()
+    $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+    $stderrTask = $process.StandardError.ReadToEndAsync()
+    $process.WaitForExit()
+    $stdout = $stdoutTask.GetAwaiter().GetResult()
+    $stderr = $stderrTask.GetAwaiter().GetResult()
+    $code = $process.ExitCode
+    $process.Dispose()
+    [pscustomobject]@{ Code = $code; StdOut = $stdout; StdErr = $stderr; Text = ($stdout + $stderr) }
 }
 
 function Get-NvencProbeResult {
     param([int]$ExitCode, [string]$Output)
     if ($ExitCode -eq 0) {
-        return [pscustomobject]@{ Ok = $true; Reason = "succeeded" }
+        return [pscustomobject]@{ Ok = $true; Succeeded = $true; Reason = "succeeded" }
     }
     $knownErrors = @(
         @{ Name = "missing NVENC driver library"; Pattern = "Cannot load nvEncodeAPI64\.dll" },
@@ -55,12 +69,17 @@ function Get-NvencProbeResult {
     )
     foreach ($entry in $knownErrors) {
         if ($Output -match $entry.Pattern) {
-            return [pscustomobject]@{ Ok = $true; Reason = "recognized missing-driver/GPU error: " + $entry.Name }
+            return [pscustomobject]@{ Ok = $true; Succeeded = $false; Reason = "recognized missing-driver/GPU error: " + $entry.Name }
         }
     }
     $firstLine = ($Output -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
     if (-not $firstLine) { $firstLine = "no output" }
-    return [pscustomobject]@{ Ok = $false; Reason = "unrecognized failure: " + $firstLine.Trim() }
+    return [pscustomobject]@{ Ok = $false; Succeeded = $false; Reason = "unrecognized failure: " + $firstLine.Trim() }
+}
+
+function Get-EncoderNames {
+    param([string]$ListText)
+    return @([regex]::Matches($ListText, "(?m)^\s*[VAS][A-Z.]{5}\s+([A-Za-z0-9_]+)\s") | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
 }
 
 function Test-ListName {
@@ -89,6 +108,45 @@ function Get-ProbeText {
     return $result.Text
 }
 
+function Get-DecodeCheckResult {
+    param(
+        [string]$Path,
+        [int]$ExpectedFrames,
+        [string[]]$InputOptions = @(),
+        [string[]]$OutputOptions = @("-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac")
+    )
+    $arguments = @("-hide_banner", "-nostdin", "-nostats", "-v", "error", "-xerror", "-progress", "pipe:1") + $InputOptions + @("-i", $Path) + $OutputOptions + @("-f", "null", "-")
+    $result = Invoke-Ffmpeg $ffmpeg $arguments
+    $frameMatch = [regex]::Matches($result.StdOut, "(?m)^frame=(\d+)\s*$") | Select-Object -Last 1
+    $frames = if ($frameMatch) { [int]$frameMatch.Groups[1].Value } else { -1 }
+    $errorOutput = $result.StdErr.Trim()
+    return [pscustomobject]@{
+        Ok             = ($result.Code -eq 0) -and ($errorOutput.Length -eq 0) -and ($frames -eq $ExpectedFrames)
+        Code           = $result.Code
+        Frames         = $frames
+        ExpectedFrames = $ExpectedFrames
+        ErrorOutput    = $errorOutput
+    }
+}
+
+function Assert-DecodeClean {
+    param(
+        [string]$Name,
+        [string]$Path,
+        [int]$ExpectedFrames,
+        [string[]]$InputOptions = @(),
+        [string[]]$OutputOptions = @("-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac")
+    )
+    $result = Get-DecodeCheckResult -Path $Path -ExpectedFrames $ExpectedFrames -InputOptions $InputOptions -OutputOptions $OutputOptions
+    $errorState = if ($result.ErrorOutput.Length -eq 0) { "empty stderr" } else { "stderr non-empty" }
+    Assert-Check $result.Ok ("$Name (frames $($result.Frames)/$ExpectedFrames, exit $($result.Code), $errorState)")
+    if (-not $result.Ok) {
+        Write-Host ("Decode diagnostics for " + $Name + ": exit " + $result.Code + ", frames " + $result.Frames + "/" + $ExpectedFrames)
+        if ($result.ErrorOutput.Length -gt 0) { Write-Host $result.ErrorOutput }
+    }
+    return $result
+}
+
 function Get-PeImports {
     param([string]$Path)
     $bytes = [IO.File]::ReadAllBytes($Path)
@@ -106,9 +164,9 @@ function Get-PeImports {
     for ($i = 0; $i -lt $sections; $i++) {
         $offset = $sectionTable + $i * 40
         $sectionList += [pscustomobject]@{
-            Va      = [BitConverter]::ToUInt32($bytes, $offset + 12)
-            Size    = [Math]::Max([BitConverter]::ToUInt32($bytes, $offset + 8), [BitConverter]::ToUInt32($bytes, $offset + 16))
-            RawPtr  = [BitConverter]::ToUInt32($bytes, $offset + 20)
+            Va     = [BitConverter]::ToUInt32($bytes, $offset + 12)
+            Size   = [Math]::Max([BitConverter]::ToUInt32($bytes, $offset + 8), [BitConverter]::ToUInt32($bytes, $offset + 16))
+            RawPtr = [BitConverter]::ToUInt32($bytes, $offset + 20)
         }
     }
     function Convert-RvaToOffset([uint32]$Rva) {
@@ -150,14 +208,14 @@ try {
     }
 
     $encoders = (Invoke-Ffmpeg $ffmpeg @("-hide_banner", "-encoders")).Text
-    foreach ($name in @("libx264", "h264_nvenc", "aac", "mjpeg")) {
+    $encoderNames = Get-EncoderNames $encoders
+    $expectedEncoders = @("aac", "h264_nvenc", "libx264", "mjpeg")
+    $missingEncoders = @($expectedEncoders | Where-Object { $_ -notin $encoderNames })
+    $extraEncoders = @($encoderNames | Where-Object { $_ -notin $expectedEncoders })
+    foreach ($name in $expectedEncoders) {
         Assert-Check (Test-ListName $encoders $name) "encoder listed: $name"
     }
-    $unexpected = @()
-    foreach ($name in @("libx265", "libvpx", "libvpx-vp9", "libaom-av1", "libsvtav1", "libopus", "libmp3lame", "libfdk_aac", "pcm_s16le", "png")) {
-        if (Test-ListName $encoders $name) { $unexpected += $name }
-    }
-    Assert-Check ($unexpected.Count -eq 0) ("unnecessary encoders absent" + $(if ($unexpected.Count) { ": found " + ($unexpected -join ", ") } else { "" }))
+    Assert-Check (($missingEncoders.Count -eq 0) -and ($extraEncoders.Count -eq 0)) ("encoder allowlist is exactly libx264, h264_nvenc, aac, mjpeg (found: " + ($encoderNames -join ", ") + ")")
 
     $muxers = (Invoke-Ffmpeg $ffmpeg @("-hide_banner", "-muxers")).Text
     foreach ($name in @("mp4", "matroska", "null", "image2")) {
@@ -222,11 +280,45 @@ try {
     $sourceDuration = Get-DurationSeconds $probeText
     Assert-Check ($null -ne $sourceDuration -and $sourceDuration -gt 1.8 -and $sourceDuration -lt 2.4) ("probe duration ~2s (" + $sourceDuration + ")")
 
-    $decode = Invoke-Ffmpeg $ffmpeg @("-v", "error", "-i", $sourceMp4, "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-f", "null", "-")
-    Assert-Check ($decode.Code -eq 0) "decode H.264 + AAC MP4"
+    [void](Assert-DecodeClean "decode H.264 + AAC MP4" $sourceMp4 60)
 
-    $audioDecode = Invoke-Ffmpeg $ffmpeg @("-v", "error", "-i", $sourceMp4, "-vn", "-c:a", "aac", "-f", "null", "-")
-    Assert-Check ($audioDecode.Code -eq 0) "decode AAC audio stream"
+    $thaiInput = Join-Path $work "วิดีโอทดสอบ-เสียงไทย.mp4"
+    Copy-Item -LiteralPath $sourceMp4 -Destination $thaiInput
+    $thaiProbe = Get-ProbeText $thaiInput
+    Assert-Check ([bool]($thaiProbe -match "Video: h264") -and [bool]($thaiProbe -match "Audio: aac")) "probe Thai filename"
+    [void](Assert-DecodeClean "decode Thai filename" $thaiInput 60)
+
+    $corrupted = Join-Path $work "corrupted.mp4"
+    $sourceBytes = [IO.File]::ReadAllBytes($sourceMp4)
+    $corruptOffset = [int]($sourceBytes.Length * 0.35)
+    $corruptLength = [Math]::Min(2048, $sourceBytes.Length - $corruptOffset)
+    for ($i = $corruptOffset; $i -lt $corruptOffset + $corruptLength; $i++) { $sourceBytes[$i] = 0xFF }
+    [IO.File]::WriteAllBytes($corrupted, $sourceBytes)
+    $corruptedResult = Get-DecodeCheckResult -Path $corrupted -ExpectedFrames 60
+    Assert-Check (-not $corruptedResult.Ok) ("corrupted sample rejected (frames " + $corruptedResult.Frames + "/60, exit " + $corruptedResult.Code + ", stderr " + $(if ($corruptedResult.ErrorOutput.Length -gt 0) { "non-empty" } else { "empty" }) + ")")
+
+    if ($probeResult.Ok -and (-not $probeResult.Succeeded)) {
+        $script:Skipped++
+        Write-Host ("[SKIP] full multi-second NVENC encode: probe reported " + $probeResult.Reason)
+    } else {
+        $nvencOutput = Join-Path $work "nvenc.mp4"
+        $nvencEncode = Invoke-Ffmpeg $ffmpeg @(
+            "-y", "-hide_banner", "-loglevel", "error",
+            "-i", $sourceMp4,
+            "-c:v", "h264_nvenc", "-preset", "p1", "-rc", "vbr", "-tune", "hq", "-multipass", "fullres", "-b:v", "1500k",
+            "-fps_mode", "passthrough", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "128k", $nvencOutput
+        )
+        Assert-Check ($nvencEncode.Code -eq 0 -and (Test-Path -LiteralPath $nvencOutput)) ("full multi-second NVENC encode with app arguments (exit " + $nvencEncode.Code + ")")
+        if ($nvencEncode.StdErr.Trim().Length -gt 0) {
+            Write-Host ("NVENC encode diagnostics: " + $nvencEncode.StdErr.Trim())
+        }
+        if (Test-Path -LiteralPath $nvencOutput) {
+            $nvencProbe = Get-ProbeText $nvencOutput
+            Assert-Check ([bool]($nvencProbe -match "Video: h264") -and [bool]($nvencProbe -match "Audio: aac")) "probe NVENC output H.264 + AAC"
+            [void](Assert-DecodeClean "decode NVENC output" $nvencOutput 60)
+        }
+    }
 
     $sourceMkv = Join-Path $work "source.mkv"
     $mkv = Invoke-Ffmpeg $ffmpeg @("-y", "-hide_banner", "-loglevel", "error", "-i", $sourceMp4, "-c", "copy", $sourceMkv)
@@ -237,7 +329,7 @@ try {
     Assert-Check ($remux.Code -eq 0 -and (Test-Path -LiteralPath $remuxed)) "remux MKV to MP4 (-c copy -movflags +faststart)"
     $remuxProbe = Get-ProbeText $remuxed
     Assert-Check ([bool]($remuxProbe -match "Audio: aac")) "remuxed MP4 keeps AAC audio"
-    Assert-Check ((Invoke-Ffmpeg $ffmpeg @("-v", "error", "-i", $remuxed, "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-f", "null", "-")).Code -eq 0) "decode remuxed MP4"
+    [void](Assert-DecodeClean "decode remuxed MP4" $remuxed 60)
 
     $trimmed = Join-Path $work "trimmed.mp4"
     $trim = Invoke-Ffmpeg $ffmpeg @(
@@ -251,7 +343,7 @@ try {
     Assert-Check ($trim.Text -match "time=\d{2}:\d{2}:\d{2}\.\d{2}") "trim encode reports progress"
     $trimDuration = Get-DurationSeconds (Get-ProbeText $trimmed)
     Assert-Check ($null -ne $trimDuration -and $trimDuration -gt 0.8 -and $trimDuration -lt 1.3) ("trimmed duration ~1s (" + $trimDuration + ")")
-    Assert-Check ((Invoke-Ffmpeg $ffmpeg @("-v", "error", "-i", $trimmed, "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-f", "null", "-")).Code -eq 0) "decode trimmed MP4"
+    [void](Assert-DecodeClean "decode trimmed MP4" $trimmed 30)
 
     $frame = Join-Path $work "frame.jpg"
     $extract = Invoke-Ffmpeg $ffmpeg @("-y", "-hide_banner", "-loglevel", "error", "-ss", "0.500", "-i", $sourceMp4, "-frames:v", "1", "-vf", "scale=960:540:force_original_aspect_ratio=decrease", "-q:v", "4", $frame)
@@ -260,8 +352,12 @@ try {
         $frameBytes = [IO.File]::ReadAllBytes($frame)
         $jpegMagic = $frameBytes.Length -gt 3 -and $frameBytes[0] -eq 0xFF -and $frameBytes[1] -eq 0xD8 -and $frameBytes[2] -eq 0xFF
         Assert-Check ($jpegMagic -and $frameBytes.Length -gt 500) "extracted frame is JPEG"
-        Assert-Check ((Invoke-Ffmpeg $ffmpeg @("-v", "error", "-i", $frame, "-c:v", "mjpeg", "-f", "null", "-")).Code -eq 0) "decode JPEG preview"
+        [void](Assert-DecodeClean "decode JPEG preview" $frame 1 -OutputOptions @("-c:v", "mjpeg"))
     }
+
+    $thaiFrame = Join-Path $work "ภาพตัวอย่าง-ไทย.jpg"
+    $extractThai = Invoke-Ffmpeg $ffmpeg @("-y", "-hide_banner", "-loglevel", "error", "-ss", "0.500", "-i", $thaiInput, "-frames:v", "1", "-vf", "scale=960:540:force_original_aspect_ratio=decrease", "-q:v", "4", $thaiFrame)
+    Assert-Check ($extractThai.Code -eq 0 -and (Test-Path -LiteralPath $thaiFrame)) "extract JPEG to Thai filename"
 
     if ($StockFfmpeg) {
         $stock = (Resolve-Path -LiteralPath $StockFfmpeg).Path
@@ -278,9 +374,25 @@ try {
         if ($gen.Code -eq 0) {
             $hevcProbe = Get-ProbeText $hevc
             Assert-Check ([bool]($hevcProbe -match "Video: hevc") -and [bool]($hevcProbe -match "Audio: aac")) "probe HEVC + AAC MOV"
-            Assert-Check ((Invoke-Ffmpeg $ffmpeg @("-v", "error", "-i", $hevc, "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-f", "null", "-")).Code -eq 0) "decode HEVC + AAC MOV"
+            [void](Assert-DecodeClean "decode HEVC + AAC MOV" $hevc 24)
         } else {
             Assert-Check $false ("stock ffmpeg could not generate HEVC sample: " + $gen.Text.Trim())
+        }
+
+        $hevc10 = Join-Path $work "hevc10.mov"
+        $gen = Invoke-Ffmpeg $stock @(
+            "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24:duration=1",
+            "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=44100:duration=1",
+            "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error", "-pix_fmt", "yuv420p10le",
+            "-c:a", "aac", "-b:a", "64k", $hevc10
+        )
+        if ($gen.Code -eq 0) {
+            $hevc10Probe = Get-ProbeText $hevc10
+            Assert-Check ([bool]($hevc10Probe -match "Video: hevc") -and [bool]($hevc10Probe -match "yuv420p10le") -and [bool]($hevc10Probe -match "Audio: aac")) "probe 10-bit HEVC + AAC MOV"
+            [void](Assert-DecodeClean "decode 10-bit HEVC + AAC MOV" $hevc10 24)
+        } else {
+            Assert-Check $false ("stock ffmpeg could not generate 10-bit HEVC sample: " + $gen.Text.Trim())
         }
 
         $vp9 = Join-Path $work "vp9.webm"
@@ -294,7 +406,7 @@ try {
         if ($gen.Code -eq 0) {
             $vp9Probe = Get-ProbeText $vp9
             Assert-Check ([bool]($vp9Probe -match "Video: vp9") -and [bool]($vp9Probe -match "Audio: opus")) "probe VP9 + Opus WebM"
-            Assert-Check ((Invoke-Ffmpeg $ffmpeg @("-v", "error", "-i", $vp9, "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-f", "null", "-")).Code -eq 0) "decode VP9 + Opus WebM"
+            [void](Assert-DecodeClean "decode VP9 + Opus WebM" $vp9 24)
         } else {
             Assert-Check $false ("stock ffmpeg could not generate VP9 sample: " + $gen.Text.Trim())
         }
@@ -309,7 +421,9 @@ try {
         if ($gen.Code -eq 0) {
             $av1Probe = Get-ProbeText $av1
             Assert-Check ([bool]($av1Probe -match "Video: av1")) "probe AV1 MKV"
-            Assert-Check ((Invoke-Ffmpeg $ffmpeg @("-v", "error", "-c:v", "libdav1d", "-i", $av1, "-c:v", "libx264", "-preset", "ultrafast", "-f", "null", "-")).Code -eq 0) "decode AV1 via libdav1d"
+            $av1OutputOptions = @("-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p")
+            [void](Assert-DecodeClean "decode AV1 with default decoder" $av1 10 -OutputOptions $av1OutputOptions)
+            [void](Assert-DecodeClean "decode AV1 via libdav1d" $av1 10 -InputOptions @("-c:v", "libdav1d") -OutputOptions $av1OutputOptions)
         } else {
             Assert-Check $false ("stock ffmpeg could not generate AV1 sample: " + $gen.Text.Trim())
         }
@@ -324,7 +438,7 @@ try {
         if ($gen.Code -eq 0) {
             $mpeg4Probe = Get-ProbeText $mpeg4
             Assert-Check ([bool]($mpeg4Probe -match "Video: mpeg4") -and [bool]($mpeg4Probe -match "Audio: mp3")) "probe MPEG-4 + MP3 AVI"
-            Assert-Check ((Invoke-Ffmpeg $ffmpeg @("-v", "error", "-i", $mpeg4, "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-f", "null", "-")).Code -eq 0) "decode MPEG-4 + MP3 AVI"
+            [void](Assert-DecodeClean "decode MPEG-4 + MP3 AVI" $mpeg4 24)
         } else {
             Assert-Check $false ("stock ffmpeg could not generate MPEG-4 AVI sample: " + $gen.Text.Trim())
         }
@@ -333,5 +447,5 @@ try {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-Write-Host ("Smoke tests: {0} passed, {1} failed" -f $script:Passed, $script:Failed)
+Write-Host ("Smoke tests: {0} passed, {1} failed, {2} skipped" -f $script:Passed, $script:Failed, $script:Skipped)
 if ($script:Failed -gt 0) { exit 1 }
