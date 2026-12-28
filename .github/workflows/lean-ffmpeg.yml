@@ -1,0 +1,48 @@
+name: Lean FFmpeg (manual)
+
+# Experimental cross-build and smoke test for the lean ffmpeg.exe candidate.
+# Run manually only; it is not part of releases and uploads no release assets.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build MinGW cross-build image
+        run: docker build --platform linux/amd64 -t born-lean-ffmpeg-builder -f tools/lean-ffmpeg/Dockerfile tools/lean-ffmpeg
+
+      - name: Cross-build lean ffmpeg.exe
+        run: docker run --rm --name born-lean-task1 -v "$PWD:/work" -w /work -e JOBS=4 born-lean-ffmpeg-builder bash tools/lean-ffmpeg/build.sh
+
+      - name: Report artifact
+        run: ls -l dist/lean/ffmpeg.exe && sha256sum dist/lean/ffmpeg.exe
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lean-ffmpeg
+          path: dist/lean/ffmpeg.exe
+          if-no-files-found: error
+
+  test:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: lean-ffmpeg
+          path: dist/lean
+
+      - name: Smoke-test ffmpeg.exe
+        shell: pwsh
+        run: ./tools/lean-ffmpeg/smoke-test.ps1 -Ffmpeg dist/lean/ffmpeg.exe

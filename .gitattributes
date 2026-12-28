@@ -5,3 +5,4 @@ assets/** linguist-documentation
 
 # Git runs these with sh, which rejects CRLF.
 .githooks/* text eol=lf
+tools/lean-ffmpeg/*.sh text eol=lf

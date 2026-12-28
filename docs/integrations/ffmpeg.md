@@ -138,6 +138,54 @@ or timeout falls back to x264. Cached per FFmpeg path. Override: `BORNCOMPRESS_E
 - **Reactor setup** stages unused WebView2 DLLs; `native\package.ps1` drops
   `Microsoft.Web.WebView2.Core.dll` and non-English locales.
 
+## Lean Experimental Build (not shipped)
+
+`tools/lean-ffmpeg/` builds an experimental standalone Windows x64 `ffmpeg.exe` with MinGW-w64
+and static libraries. It is not wired into `package.ps1`, the MSI or releases; the candidate goes to
+`dist\lean\ffmpeg.exe` and no binary is committed.
+
+### Reproduction
+
+```powershell
+docker build --platform linux/amd64 -t born-lean-ffmpeg-builder -f tools/lean-ffmpeg/Dockerfile tools/lean-ffmpeg
+docker run --rm --name born-lean-task1 -v "${PWD}:/work" -w /work born-lean-ffmpeg-builder bash tools/lean-ffmpeg/build.sh
+pwsh tools/lean-ffmpeg/smoke-test.ps1 -Ffmpeg dist/lean/ffmpeg.exe
+```
+
+- Base image: `debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979`
+- FFmpeg `9.1` tarball, `dav1d` `6c7bee685677fd997a431302be4fea8ea4017606`, `x264`
+  `31e19f92f00c7003fa115047ce50978bc98c3a0d`, `nv-codec-headers`
+  `88fee5c37318c991a8762d423530f91681e32e3a`, `zlib` `da607da739fa6047df13e66a2af6b8bec7c2a498`;
+  `build.sh` pins and verifies every archive's SHA-256.
+- The container mounts only the repository worktree; dependencies are installed inside the container.
+- Manual workflow `.github/workflows/lean-ffmpeg.yml` (`workflow_dispatch` only, separate from
+  releases) reruns the same build on Ubuntu, uploads the artifact, and smoke-tests it on Windows.
+- `smoke-test.ps1` generates short H.264 + AAC clips, tests progress, duration probe, x264/AAC encode,
+  MP4 remux, trim, JPEG preview, `lavfi` NVENC probe, feature lists and PE imports. Pass
+  `-StockFfmpeg <full-ffmpeg.exe>` to also decode stock-generated HEVC, VP9, AV1 (`libdav1d`) and
+  MPEG-4/MP3 samples.
+
+### What is kept
+
+- Built-in decoders, demuxers, muxers and filters remain enabled; `zlib` supports compressed MP4/MOV.
+  `lavfi` is the only input device and no output devices are built.
+- AV1 software decoding via `dav1d`; H.264 via `libx264` (GPL, 8-bit only); NVENC via
+  `h264_nvenc`/`ffnvcodec` (dynamic `nvEncodeAPI64.dll` at runtime); native AAC encoder; `mjpeg`
+  encoder and `scale`/`color`/`lavfi` support for previews and the NVENC probe.
+- Static link: imports only Windows system DLLs (`KERNEL32.dll`, `msvcrt.dll`, etc.).
+
+### Limitations
+
+- Experimental and unshipped; adoption needs release/packaging and GPL compliance work.
+- Encoders are limited to `libx264`, `h264_nvenc`, `aac` and `mjpeg`; there is no AV1/VP9/HEVC
+  encoder, no other external codec library, no hardware decoding and no network protocols
+  (`http`, `rtmp`, `tcp`, `prompeg`, etc.).
+- Default null-output encoders (`wrapped_avframe`, `pcm_s16le`) are dropped, so `-f null -` needs an
+  explicit allowed encoder (the NVENC probe already passes `-c:v h264_nvenc`).
+- Only Windows x64 is built; the binary is stripped and much smaller than the stock essentials build
+  (~19 MiB vs ~105 MiB), but decode speed and compatibility of every format are not exhaustively
+  tested here.
+
 ## Troubleshooting
 
 ### "FFmpeg is missing" / "FFmpeg not found"
