@@ -6,15 +6,21 @@ on:
       - "v*"
 
 permissions:
-  contents: write
-  id-token: write
-  attestations: write
+  contents: read
 
 jobs:
+  lean_ffmpeg:
+    uses: ./.github/workflows/lean-ffmpeg.yml
+
   release:
+    needs: lean_ffmpeg
     runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
@@ -31,19 +37,39 @@ jobs:
           if ($match.Groups[1].Value -ne $version) { throw "Tag $tag does not match native/Cargo.toml version $($match.Groups[1].Value)" }
           "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
-      - name: Download FFmpeg
+      - name: Download lean FFmpeg artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: lean-ffmpeg
+          path: dist/lean
+
+      - name: Download corresponding-source artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: lean-ffmpeg-source
+          path: corresponding-source
+
+      - name: Verify lean FFmpeg artifact
+        shell: pwsh
+        env:
+          EXPECTED_FFMPEG_SHA256: ${{ needs.lean_ffmpeg.outputs.ffmpeg_sha256 }}
+        run: |
+          $expected = "$env:EXPECTED_FFMPEG_SHA256"
+          if ($expected -cnotmatch '^[0-9a-f]{64}$') { throw "Expected FFmpeg SHA-256 from lean workflow is not 64 lowercase hex characters: '$expected'" }
+          $ffmpeg = "dist\lean\ffmpeg.exe"
+          if (-not (Test-Path -LiteralPath $ffmpeg -PathType Leaf)) { throw "Missing downloaded lean ffmpeg.exe: $ffmpeg" }
+          $actual = (Get-FileHash -LiteralPath $ffmpeg -Algorithm SHA256).Hash.ToLowerInvariant()
+          if (-not [string]::Equals($actual, $expected, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Downloaded ffmpeg.exe SHA-256 mismatch: expected $expected, got $actual"
+          }
+          Copy-Item -LiteralPath $ffmpeg -Destination .\ffmpeg.exe -Force
+
+      - name: Verify corresponding-source bundle
         shell: pwsh
         run: |
-          # Pinned to FFmpeg 9.1; test the real bundled binary before bumping.
-          $url = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip"
-          Invoke-WebRequest -Uri $url -OutFile ffmpeg.zip
-          $sha = (Get-FileHash ffmpeg.zip -Algorithm SHA256).Hash
-          if ($sha -ne "B9BBBB3ACECE000CBEEC994F856649354E52C773807841E78908374B24D658FD") {
-            throw "FFmpeg archive checksum mismatch: $sha"
-          }
-          Expand-Archive -Path ffmpeg.zip -DestinationPath ffmpeg -Force
-          $exe = Get-ChildItem ffmpeg -Recurse -Filter ffmpeg.exe | Select-Object -First 1
-          Copy-Item $exe.FullName .\ffmpeg.exe -Force
+          $bundle = "corresponding-source\BornCompress-FFmpeg-source.zip"
+          if (-not (Test-Path -LiteralPath $bundle -PathType Leaf)) { throw "Missing corresponding-source bundle: $bundle" }
+          & .\tools\lean-ffmpeg\verify-source-bundle.ps1 -Path $bundle
 
       - name: Verify FFmpeg matches bundled notices
         shell: pwsh
@@ -112,4 +138,4 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             gh release create $tag --title "BornCompress $env:VERSION" --generate-notes --notes $notes
           }
-          gh release upload $tag installer\out\BornCompress-Setup.msi installer\out\latest.json --clobber
+          gh release upload $tag installer\out\BornCompress-Setup.msi installer\out\latest.json corresponding-source\BornCompress-FFmpeg-source.zip --clobber
