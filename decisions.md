@@ -5,6 +5,12 @@
 
 ---
 
+## 2026-12-28: BornCode A1 mark rebrand
+
+- **Decision**: Replace the app mark with the approved BornCode "A1 / BornCode" three-layer triangle from the published master [borncode-mark-color.svg](https://borncode.app/assets/brand/borncode-mark-color.svg) (apex `#97C4EA` → `#62A5DF`, middle `#8BB0DF` → `#4F87CE`, base `#7788C2` → `#314BA3`, 0.5-unit round edges on a transparent 16 x 16 viewBox). Every SVG in `assets/brand/` embeds the published gradients and polygons verbatim, scaled only with a `transform`, at the published 0.5 stroke. App-side optical sizing thins the rim to 0.25 units for raster outputs at 48 px and up (brand PNGs, `.ico` 48/64/256 px, `Square150x150Logo.png`, `hero.bmp` via the logo PNG) while 16-40 px `.ico` frames and `Square44x44Logo.png` keep 0.5. Update `assets/brand/borncompress-icon`, `borncompress-logo`, `borncompress-light` and `borncompress-banner` (SVG + PNG), `borncompress.ico` (16, 20, 24, 32, 40, 48, 64 and 256 px; no margin, 16-32 px fill about 90% of the height), the shell-extension square logos, `docs/demo/` screenshots (title-bar/menu icons, installer hero and the trim demo frame's mark patched at their existing positions), and `installer/assets/hero.bmp` through `make-art.ps1`. Banner and installer hero use the BornCode dark tokens surface `#05132E` to band `#101F42`. Wordmarks and layouts stay as they were.
+- **Why**: The BornCode A1 mark is the approved company logo; the published SVG is the single source for its geometry, gradients and edge, and [borncode.app/DESIGN.md](https://borncode.app/DESIGN.md) is the single source of truth for its colours and tokens. The old wide glossy pyramid and the navy `#182232` / `#245281` palette are retired.
+- **Impact**: Brand artwork and `docs/demo/` screenshots only; no UI strings, behavior or version bump.
+
 ## 2026-12-28: Taller icon at small sizes (1.5.15)
 
 - **Decision**: `borncompress.ico` has no empty margin. At 16, 24 and 32 px the mark is stretched to 90% of the height; from 48 px it keeps its real proportions.
