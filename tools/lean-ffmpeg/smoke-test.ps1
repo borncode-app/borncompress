@@ -36,6 +36,33 @@ function Invoke-Ffmpeg {
     [pscustomobject]@{ Code = $code; Text = ($lines -join "`n") }
 }
 
+function Get-NvencProbeResult {
+    param([int]$ExitCode, [string]$Output)
+    if ($ExitCode -eq 0) {
+        return [pscustomobject]@{ Ok = $true; Reason = "succeeded" }
+    }
+    $knownErrors = @(
+        @{ Name = "missing NVENC driver library"; Pattern = "Cannot load nvEncodeAPI64\.dll" },
+        @{ Name = "missing CUDA driver library"; Pattern = "Cannot load nvcuda\.dll" },
+        @{ Name = "missing NVENC driver symbol"; Pattern = "Cannot load NvEncodeAPI" },
+        @{ Name = "NVIDIA driver too old"; Pattern = "The minimum required Nvidia driver for nvenc is .* or newer" },
+        @{ Name = "NVIDIA driver too old"; Pattern = "Driver does not support the required nvenc API version\." },
+        @{ Name = "no CUDA capable devices"; Pattern = "No CUDA capable devices found" },
+        @{ Name = "no NVENC capable devices"; Pattern = "No capable devices found" },
+        @{ Name = "CUDA driver/GPU init failed"; Pattern = "cu(Init\(0\)|DeviceGetCount) failed -> CUDA_ERROR_" },
+        @{ Name = "NVENC session unavailable"; Pattern = "OpenEncodeSessionEx failed: (no encode device|unsupported device|incompatible client key)" },
+        @{ Name = "GPU does not support NVENC"; Pattern = "does not support NVENC|Provided device doesn't support required NVENC features" }
+    )
+    foreach ($entry in $knownErrors) {
+        if ($Output -match $entry.Pattern) {
+            return [pscustomobject]@{ Ok = $true; Reason = "recognized missing-driver/GPU error: " + $entry.Name }
+        }
+    }
+    $firstLine = ($Output -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
+    if (-not $firstLine) { $firstLine = "no output" }
+    return [pscustomobject]@{ Ok = $false; Reason = "unrecognized failure: " + $firstLine.Trim() }
+}
+
 function Test-ListName {
     param([string]$ListText, [string]$Name)
     $escaped = [regex]::Escape($Name)
@@ -170,8 +197,12 @@ try {
     Assert-Check ($imports.Count -gt 0 -and $outside.Count -eq 0) ("DLL imports are Windows system DLLs only: " + ($imports -join ", ") + $(if ($outside.Count) { " [unexpected: " + ($outside -join ", ") + "]" } else { "" }))
 
     $probe = Invoke-Ffmpeg $ffmpeg @("-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=black:s=256x144:r=1", "-frames:v", "1", "-c:v", "h264_nvenc", "-preset", "p1", "-rc", "vbr", "-tune", "hq", "-multipass", "fullres", "-f", "null", "-")
-    $probeCompiled = $probe.Text -notmatch "Unknown encoder|Encoder not found|Unknown option|Option .* not found|not compiled"
-    Assert-Check $probeCompiled ("NVENC lavfi probe reaches encoder init (exit " + $probe.Code + ")")
+    $probeResult = Get-NvencProbeResult -ExitCode $probe.Code -Output $probe.Text
+    Assert-Check $probeResult.Ok ("NVENC lavfi probe: " + $probeResult.Reason + " (exit " + $probe.Code + ")")
+    if (-not $probeResult.Ok) {
+        Write-Host ("NVENC probe diagnostics (exit " + $probe.Code + "):")
+        Write-Host $(if ($probe.Text.Trim()) { $probe.Text.Trim() } else { "(no output)" })
+    }
 
     $sourceMp4 = Join-Path $work "source.mp4"
     $encode = Invoke-Ffmpeg $ffmpeg @(
