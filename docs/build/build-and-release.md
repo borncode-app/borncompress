@@ -46,7 +46,9 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
 - `.cargo\config.toml` links the C runtime statically (`+crt-static`), because Windows does not ship
   `VCRUNTIME140.dll` and the MSI does not install it. `package.ps1` stops if an exe still needs it. Cargo
   reads this file from the current directory upwards, so build from inside the repository.
-- `native\crates\gui\build.rs` embeds the BornCompress icon and version (`1.5.12.0`, read from
+- `native\crates\gui\build.rs` delay-loads `api-ms-win-appmodel-runtime-l1-1-5.dll`. `windows-reactor` imports
+  two functions from it that Windows 10 does not have, and a normal import stops the exe from starting there.
+- `native\crates\gui\build.rs` embeds the BornCompress icon and version (`1.5.13.0`, read from
   `CARGO_PKG_VERSION`) via `rc.exe`; warns and skips if `rc.exe` is absent.
 
 ## 3. Build the MSI (`installer\build-msi.ps1`)
@@ -55,7 +57,7 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
 .\installer\build-msi.ps1
 ```
 
-- Reads the version from `native\Cargo.toml` (`1.5.12`) or takes `-Version`.
+- Reads the version from `native\Cargo.toml` (`1.5.13`) or takes `-Version`.
 - Calls `native\package.ps1` if `dist\BornCompress.exe` is missing (`-SkipPackage` to forbid).
 - Downloads WiX Toolset 3.11 binaries to `installer\.tools\wix311` on first use (pinned SHA-256
   `2C1888D5D1DBA377FC7FA14444CF556963747FF9A0A289A3599CF09DA03B9E2E`).
@@ -84,7 +86,7 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
   - custom actions after the files are written and any older version is removed:
     - `TrustShell` (deferred, no impersonation/SYSTEM): `certutil -f -addstore TrustedPeople` for
       `BornCompressShell.cer` in the machine TrustedPeople store, then drops certificates of earlier builds
-    - `RegisterShell` (deferred, impersonated user): removes an old package, runs
+    - `RegisterShell` (deferred, impersonated user): removes an old package, then on Windows 11 runs
       `Add-AppxPackage -Path <msix> -ExternalLocation "C:\Program Files\BornCompress"`, and removes
       the old HKCU menu-key fallback
     - `RemovePerUser` (immediate, user, after `InstallFinalize`; the script hands over to a hidden copy of itself so setup does not wait): uninstalls per-user
@@ -135,7 +137,7 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
    built/signed with a fresh self-signed cert each run.
 4. Generate `installer\out\latest.json`:
    ```json
-   {"version":"1.5.12","tag":"v1.5.12","msi_url":"https://github.com/borncode-app/borncompress/releases/download/v1.5.12/BornCompress-Setup.msi","sha256":"…","size":47800000}
+   {"version":"1.5.13","tag":"v1.5.13","msi_url":"https://github.com/borncode-app/borncompress/releases/download/v1.5.13/BornCompress-Setup.msi","sha256":"…","size":47800000}
    ```
 5. Create the GitHub Release if missing (`gh release create`, generated notes) and upload
    `BornCompress-Setup.msi` + `latest.json` (`gh release upload --clobber`).
@@ -153,8 +155,8 @@ Release steps for maintainers:
 # 1. git fetch --tags; the new version follows the newest published tag, not the local files
 # 2. bump native/Cargo.toml, shell_extension/AppxManifest.xml, AGENTS.md and CLAUDE.md
 # 3. record the version under Versioning below and in a decisions.md heading ending in (X.Y.Z)
-git commit -am "chore: release v1.5.12"
-git tag v1.5.12
+git commit -am "chore: release v1.5.13"
+git tag v1.5.13
 git push origin main --tags
 ```
 
@@ -178,7 +180,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
   On click it runs `BornCompress.exe "<file>"`, which opens the Trim screen for that clip.
 - The extension starts the app through the desktop Explorer (`LaunchFromExplorer`), because children of
   the packaged COM surrogate inherit its package identity and get a gray placeholder taskbar icon.
-- `AppxManifest.xml` version is `1.5.12.0`; bump it with each release. Built artifacts
+- `AppxManifest.xml` version is `1.5.13.0`; bump it with each release. Built artifacts
   (`staging/`, `.msix`, `mapping.txt`, certs) are gitignored.
 - The installed helpers under `shell\` are `register-shell.ps1`, `unregister-shell.ps1`,
   `trust-shell.ps1`, `untrust-shell.ps1` (deferred custom actions) and `remove-per-user.ps1`.
@@ -209,6 +211,9 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
   and be newer than every published tag.
 
 ## Versioning
+
+`1.5.13` - Runs on Windows 10, where `Compress to ~19MB` sits below `Play` in the right-click menu. The star count comes
+from borncode.app, so GitHub's request limit no longer hides it.
 
 `1.5.12` - Fast mode is gone, and `Feedback` in the bottom row opens a form that needs no account.
 

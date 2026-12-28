@@ -15,7 +15,10 @@ Get-AppxPackage -Name $packageName -ErrorAction SilentlyContinue | ForEach-Objec
     Remove-AppxPackage -Package $_.PackageFullName -ErrorAction SilentlyContinue
 }
 
-Add-AppxPackage -Path $msix -ExternalLocation $appDir
+# Windows 10 uses the registry command from BornCompress.wxs instead.
+if ([Environment]::OSVersion.Version.Build -ge 22000) {
+    Add-AppxPackage -Path $msix -ExternalLocation $appDir
+}
 
 # The packaged command also covers "Show more options"; drop the registry-only fallback.
 $legacy = 'HKCU:\Software\Classes\SystemFileAssociations\video\shell\CompressTo9MB'

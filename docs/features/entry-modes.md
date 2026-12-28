@@ -53,7 +53,7 @@ which prefills the file and opens the Trim screen. Auto-update runs once when th
 
 **Triggered by:** `BornCompress-cli.exe <path> [--yes]`.
 
-1. `--help` prints usage (exit 1 without a path); `--version` prints `BornCompress 1.5.12`.
+1. `--help` prints usage (exit 1 without a path); `--version` prints `BornCompress 1.5.13`.
 2. Find FFmpeg; missing → `FFmpeg not found`, exit 1.
 3. Default output `{stem}_compressed_19mb.mp4` next to the input.
 4. Full-length file ≤ 19 MB and copy/remux succeeds → `OK (copied, no re-encode): …`, exit 0.
@@ -78,7 +78,7 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
 **Installer registration:**
 - The MSI (per-machine, UAC) installs app + `CompressVideoExtension.dll` + `shell\` to `C:\Program Files\BornCompress`.
 - `TrustShell` trusts `BornCompressShell.cer` in `LocalMachine\TrustedPeople`; `RegisterShell` registers the sparse package for the user with `Add-AppxPackage -ExternalLocation` and removes the old HKCU registry menu fallback.
-- Uninstall runs `UnregisterShell` (`Remove-AppxPackage`) and `UntrustShell` (`certutil -delstore`). No registry-only HKCU verb is written anymore.
+- Uninstall runs `UnregisterShell` (`Remove-AppxPackage`) and `UntrustShell` (`certutil -delstore`). On Windows 10 the MSI writes a registry command instead of registering the package; see [[docs/integrations/shell-extension]].
 
 **Key files:** `shell_extension/CompressVideoExtension.cpp`, `shell_extension/AppxManifest.xml`, `installer/BornCompress.wxs`, `installer/shell/*.ps1`
 
@@ -86,7 +86,7 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
 
 - Triggered once in `CompressApp::create`; never polled periodically and not run by the CLI.
 - Request: `GET https://github.com/borncode-app/borncompress/releases/latest/download/latest.json`
-  with `User-Agent: BornCompress/1.5.12`. This is a plain download, so it doesn't use the API limit.
+  with `User-Agent: BornCompress/1.5.13`. This is a plain download, so it doesn't use the API limit.
 - If `latest.json` can't be read: `GET https://api.github.com/repos/borncode-app/borncompress/releases/latest`,
   then its `latest.json` or `.msi` asset.
 - If the manifest `version` is newer than `CARGO_PKG_VERSION`: banner `Version X.Y.Z is available`
@@ -105,7 +105,7 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
 - In both cases the app raises its window once, without taking the focus: Windows leaves a window opened by a
   background process behind the current one.
 - Offline, draft/prerelease, or neither source readable: silently ignored.
-- The star count of the GitHub link uses `GET https://api.github.com/repos/borncode-app/borncompress`,
+- The star count of the GitHub link uses `stars` from `GET https://borncode.app/api/downloads` (website repository, asks GitHub every 15 minutes), then `GET https://api.github.com/repos/borncode-app/borncompress`,
   at most every 6 hours. GitHub allows 60 anonymous requests an hour per IP address, shared with the update check's fallback.
 - `BORNCOMPRESS_UPDATE_FEED` overrides the `latest.json` URL for QA/testing and turns the API fallback off.
 

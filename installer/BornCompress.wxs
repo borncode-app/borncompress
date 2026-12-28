@@ -26,6 +26,10 @@
     <!-- Always write every file. By default MSI skips unversioned files such as ffmpeg.exe when it thinks the user edited them. -->
     <Property Id="REINSTALLMODE" Value="amus" />
 
+    <Property Id="WINDOWSBUILD">
+      <RegistrySearch Id="WindowsBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion" Name="CurrentBuildNumber" Type="raw" Win64="yes" />
+    </Property>
+
     <!-- WixQuietExec64 runs the scripts without a console window and writes their output to the MSI log.
          Each deferred action reads its command line from the property with its own name. -->
     <CustomAction Id="SetTrustShell" Property="TrustShell" Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLDIR]shell\trust-shell.ps1&quot;" />
@@ -90,11 +94,25 @@
         <RemoveFolder Id="RemoveDirXamlAssets" Directory="dir_Microsoft_UI_Xaml_Assets" On="uninstall" />
         <RemoveFolder Id="RemoveDirShell" Directory="dir_shell" On="uninstall" />
       </Component>
+      <!-- Windows 10 menu. The packaged command would sit above Play there and take over as the bold default. -->
+      <Component Id="Windows10Menu" Guid="*">
+        <Condition><![CDATA[WINDOWSBUILD < 22000]]></Condition>
+        <RegistryValue Root="HKLM" Key="Software\BornCompress" Name="Windows10Menu" Type="integer" Value="1" KeyPath="yes" />
+        <?foreach Ext in mp4;m4v;mkv;avi;mov;webm;wmv;flv;ts;mts;m2ts;mpg;mpeg;3gp;ogv?>
+        <RegistryKey Root="HKLM" Key="Software\Classes\SystemFileAssociations\.$(var.Ext)\shell\BornCompress">
+          <RegistryValue Type="string" Value="Compress to ~19MB" />
+          <RegistryValue Name="Icon" Type="string" Value="&quot;[INSTALLDIR]BornCompress.exe&quot;" />
+          <RegistryValue Name="MultiSelectModel" Type="string" Value="Single" />
+          <RegistryValue Key="command" Type="string" Value="&quot;[INSTALLDIR]BornCompress.exe&quot; &quot;%1&quot;" />
+        </RegistryKey>
+        <?endforeach?>
+      </Component>
     </DirectoryRef>
 
     <Feature Id="Main" Title="BornCompress" Level="1" Description="BornCompress application">
       <ComponentGroupRef Id="AppFiles" />
       <ComponentRef Id="AppRegistry" />
+      <ComponentRef Id="Windows10Menu" />
       <ComponentRef Id="StartMenuShortcut" />
       <ComponentRef Id="DesktopShortcut" />
     </Feature>

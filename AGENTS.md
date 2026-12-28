@@ -13,7 +13,7 @@
 | Name | BornCompress |
 | Type | Desktop utility (Windows 10/11, WinUI 3) |
 | Stack | Rust 1.95+, windows-reactor 0.101 (WinUI 3), windows-pickers, windows-sys (Shell + WinHTTP), FFmpeg, WiX 3.11 MSI, C++ shell extension |
-| Version | 1.5.12 |
+| Version | 1.5.13 |
 | License | MIT |
 
 ---
@@ -66,7 +66,7 @@ borncompress/
 │   │   └── ui-strings.md        # English UI string reference
 │   └── demo/                    # README screenshots
 ├── native/
-│   ├── Cargo.toml               # Workspace (version 1.5.12): core, gui, cli, bench
+│   ├── Cargo.toml               # Workspace (version 1.5.13): core, gui, cli, bench
 │   ├── package.ps1              # cargo build + stage lean dist/
 │   └── crates/
 │       ├── core/                # Compression logic, FFmpeg runner, trim, update, WinHTTP
@@ -114,7 +114,7 @@ cargo run --release --manifest-path native\Cargo.toml -p borncompress-bench --bi
 3. **Core owns the rules** - bitrate, trim args, command building, copy threshold, long-video threshold, progress/duration parsing, frame extraction, update logic and cleanup live in `crates/core`; GUI and CLI call them.
 4. **Output never exceeds 19 MB** - Discord's free limit is 20 MB (raised from 10 MB in August 2026). Encode through `EncodeJob::run`, which re-encodes anything over `MAX_OUTPUT_BYTES`; keep the constants in `crates/core`, see [[docs/reference/constants]].
 5. **windows-reactor is pinned** - `=0.101.0` is a preview API with no MediaPlayerElement; trim plays video through `MediaPlayer` frame-server mode into a `SwapChainPanel` (`gui/src/player.rs`), with FFmpeg stills as fallback. Keep UI code thin; blocking work stays on worker threads and returns through `ComponentCompletion`; UI updates only on the UI thread.
-6. **Version + release stay in sync** - `native/Cargo.toml` is the single version source (`1.5.12`); tags are `vX.Y.Z` and must match it; the release workflow uploads `BornCompress-Setup.msi` + `latest.json` for the in-app updater.
+6. **Version + release stay in sync** - `native/Cargo.toml` is the single version source (`1.5.13`); tags are `vX.Y.Z` and must match it; the release workflow uploads `BornCompress-Setup.msi` + `latest.json` for the in-app updater.
 7. **Check the published version first** - run `git fetch --tags` and `git status` before changing code; this checkout can be behind releases made elsewhere. The next version follows the newest tag on GitHub. Record every release under Versioning in [[docs/build/build-and-release]] and in `decisions.md` with the version in the heading. `.githooks` enforces this; enable it once per clone with `git config core.hooksPath .githooks`.
 
 ---
@@ -177,6 +177,7 @@ When creating or significantly modifying a feature:
 - **Bitrate formula is approximate** - output may vary; see [[docs/reference/constants]]
 - **NVENC can overshoot on long low-bitrate inputs** - `EncodeJob::run` retries with x264 when the result is over 19 MB; see [[docs/reference/constants]]
 - **Context menu is video-only** - never register under `*`; see [[docs/integrations/shell-extension]]
+- **Windows 10 has its own menu and link step** - the MSI writes a registry menu below build 22000, and `gui/build.rs` delay-loads a Windows 11-only API; see [[docs/integrations/shell-extension]] and [[decisions]]
 - **Videos over 5 minutes ask first** - based on the selected trim duration; GUI `ContentDialog`, CLI console prompt / `--yes`
 - **Trim is GUI-only** - CLI has no trim flags yet; trim adds `-ss`/`-t` to the same FFmpeg encode
 - **Closing the window or cancelling must stop FFmpeg and delete the partial output** - verified via worker join on drop and cleanup tests

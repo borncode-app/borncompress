@@ -11,7 +11,12 @@ The extension implements `IExplorerCommand` (`CompressVideoExtension.cpp`) and i
 a **sparse MSIX package with external location** (`uap10:AllowExternalContent`). The MSI installs
 the DLL and package into `C:\Program Files\BornCompress`, trusts the package's signing certificate
 in the machine `TrustedPeople` store, and registers the package for the current user with
-`Add-AppxPackage -ExternalLocation`. No registry-only menu fallback is written anymore.
+`Add-AppxPackage -ExternalLocation`.
+
+Windows 10 (build below 22000) does not get the package. The MSI component `Windows10Menu` writes a registry
+command per video extension under `HKLM\Software\Classes\SystemFileAssociations\.<ext>\shell\BornCompress`.
+There, a packaged command always comes first and takes the bold default from `Play`. The registry command
+sits below `Play` and handles one selected file at a time.
 
 ## Context Snapshot
 
@@ -53,7 +58,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 
 1. `build_cpp.bat` compiles `CompressVideoExtension.dll` (`/LD /MT /O2`).
 2. Creates `DiscordVideoCompressor.pfx` / `.cer` if absent (`New-SelfSignedCertificate`, gitignored).
-3. Sets `Identity/@Version` (e.g. `1.5.12.0`) and `Identity/@Publisher` from the cert subject, stages
+3. Sets `Identity/@Version` (e.g. `1.5.13.0`) and `Identity/@Publisher` from the cert subject, stages
    only `AppxManifest.xml` + `Assets\Square150x150Logo.png` + `Assets\Square44x44Logo.png`, packs
    with `MakeAppx pack /o /nv`, signs with `SignTool sign /fd SHA256`.
 4. With `-Install`: copies the DLL to `C:\Program Files\BornCompress`, adds the `.cer` to
@@ -81,7 +86,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 
 ### Packaging and Installation (MSIX sparse package)
 
-- `AppxManifest.xml` (video extensions, logos, display name, version `1.5.12.0`)
+- `AppxManifest.xml` (video extensions, logos, display name, version `1.5.13.0`)
 - `uap10:AllowExternalContent=true`, `Application Executable="BornCompress-cli.exe"` (placeholder,
   `AppListEntry="none"`) with `uap10:RuntimeBehavior="win32App"` and `uap10:TrustLevel="mediumIL"`;
   no `EntryPoint`
@@ -130,7 +135,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 
 ### Context menu not appearing
 
-1. `Get-AppxPackage DiscordVideoCompressor.ShellExtension` - is the package registered (`1.5.12.0`)?
+1. `Get-AppxPackage DiscordVideoCompressor.ShellExtension` - is the package registered (`1.5.13.0`)?
 2. `Get-ChildItem Cert:\LocalMachine\TrustedPeople | ? Subject -eq 'CN=DiscordVideoCompressor'` - is
    the signer trusted?
 3. Is `C:\Program Files\BornCompress\BornCompress.exe` present? `FindAppExe()` must resolve.

@@ -5,6 +5,24 @@
 
 ---
 
+## 2026-12-28: Star count from borncode.app (1.5.13)
+
+- **Decision**: The app reads `stars` from `https://borncode.app/api/downloads` and asks the GitHub API only when that fails. The 6-hour cache stays.
+- **Why**: GitHub allows 60 anonymous API requests an hour per IP address. With the limit used up, a new install showed no count. The website already keeps the download count this way.
+- **Impact**: Keep the URL and its `stars` field working for released versions.
+
+## 2026-12-28: Registry menu on Windows 10 (1.5.13)
+
+- **Decision**: On builds below 22000 the MSI writes `SystemFileAssociations\.<ext>\shell\BornCompress` for the 15 video extensions, and `register-shell.ps1` removes the sparse package instead of adding it.
+- **Why**: Windows 10 puts the packaged command above `Play` and moves the bold default from `Play` to `Open with`. The manifest has no position setting. The registry command sits below `Play` and leaves the default alone.
+- **Impact**: Windows 11 keeps the packaged menu. Keep the extensions in `BornCompress.wxs`, `AppxManifest.xml` and `CompressVideoExtension.cpp` the same.
+
+## 2026-12-28: Delay-load the Windows 11 package API (1.5.13)
+
+- **Decision**: `build.rs` links the GUI with `/DELAYLOAD:api-ms-win-appmodel-runtime-l1-1-5.dll`.
+- **Why**: `windows-reactor` imports `TryCreatePackageDependency` and `AddPackageDependency`, which Windows 10 does not have, so the exe stopped with `Entry Point Not Found`. The self-contained app never calls them.
+- **Impact**: Windows 11 behavior is unchanged. When `windows-reactor` is upgraded, check `dumpbin /imports` for new Windows 11-only functions.
+
 ## 2026-12-27: Feedback form without an account (1.5.12)
 
 - **Decision**: `Feedback` in the bottom row opens `borncode.app/feedback` with the app name and version. The form, bot check (Cloudflare Turnstile), storage and Discord notification live in the website repository.

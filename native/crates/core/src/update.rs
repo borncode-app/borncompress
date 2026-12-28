@@ -46,15 +46,23 @@ pub fn github_latest_release_url() -> String {
     format!("https://api.github.com/repos/{UPDATE_REPO}/releases/latest")
 }
 
-/// Star count of the app's repository, or `None` when GitHub can't be reached.
+/// Star count of the app's repository. The website keeps it, so people who share an IP address
+/// don't use up GitHub's limit; GitHub is asked only when the website has no answer.
 pub fn fetch_repo_stars() -> Option<u64> {
-    fetch_repo_stars_from_url(&format!("https://api.github.com/repos/{UPDATE_REPO}"))
+    fetch_repo_stars_from(
+        "https://borncode.app/api/downloads",
+        &format!("https://api.github.com/repos/{UPDATE_REPO}"),
+    )
 }
 
-fn fetch_repo_stars_from_url(url: &str) -> Option<u64> {
+fn fetch_repo_stars_from(site_url: &str, github_url: &str) -> Option<u64> {
+    fetch_count(site_url, "stars").or_else(|| fetch_count(github_url, "stargazers_count"))
+}
+
+fn fetch_count(url: &str, field: &str) -> Option<u64> {
     let body = http_get_string(url, 512 * 1024).ok()?;
     let value: Value = serde_json::from_str(&body).ok()?;
-    value.get("stargazers_count")?.as_u64()
+    value.get(field)?.as_u64()
 }
 
 /// Writes a count the way GitHub does: `33`, `1.2k`, `15k`.
@@ -624,13 +632,18 @@ mod tests {
         let (stop, _handle) = spawn_server(
             listener,
             vec![
+                ("/site", br#"{"total":196,"stars":34}"#.to_vec()),
+                ("/old-site", br#"{"total":196}"#.to_vec()),
                 ("/repo", br#"{"stargazers_count":33}"#.to_vec()),
-                ("/other", b"{}".to_vec()),
             ],
         );
-        assert_eq!(fetch_repo_stars_from_url(&format!("{base}/repo")), Some(33));
-        assert_eq!(fetch_repo_stars_from_url(&format!("{base}/other")), None);
-        assert_eq!(fetch_repo_stars_from_url(&format!("{base}/missing")), None);
+        let stars = |site: &str, github: &str| {
+            fetch_repo_stars_from(&format!("{base}{site}"), &format!("{base}{github}"))
+        };
+        assert_eq!(stars("/site", "/missing"), Some(34));
+        assert_eq!(stars("/old-site", "/repo"), Some(33));
+        assert_eq!(stars("/missing", "/repo"), Some(33));
+        assert_eq!(stars("/missing", "/missing"), None);
         stop.store(true, Ordering::SeqCst);
 
         for (count, text) in [

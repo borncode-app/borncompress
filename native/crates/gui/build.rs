@@ -4,7 +4,15 @@ use std::process::Command;
 
 fn main() {
     windows_reactor_setup::as_self_contained();
+    delay_load_windows_11_apis();
     embed_app_resources();
+}
+
+/// windows-reactor imports TryCreatePackageDependency and AddPackageDependency, which Windows 10
+/// does not have, so the exe could not start there. A self-contained app never calls them.
+fn delay_load_windows_11_apis() {
+    println!("cargo:rustc-link-arg-bins=/DELAYLOAD:api-ms-win-appmodel-runtime-l1-1-5.dll");
+    println!("cargo:rustc-link-arg-bins=delayimp.lib");
 }
 
 fn embed_app_resources() {
