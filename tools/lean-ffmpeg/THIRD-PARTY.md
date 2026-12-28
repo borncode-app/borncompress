@@ -2,9 +2,10 @@
 
 Facts below come from the pinned source archives downloaded by
 `tools/lean-ffmpeg/build.sh` and from the Debian packages installed in the pinned build container.
-The lean `ffmpeg.exe` is the GPL version 2 or later binary shipped with BornCompress releases (built
-by the reusable `Lean FFmpeg` workflow, checked again and bundled by the release workflow); it is not
-committed to this repository.
+From the next release, the lean `ffmpeg.exe` is the GPL version 2 or later binary shipped with
+BornCompress releases (built by the reusable `Lean FFmpeg` workflow, checked again and bundled by the
+release workflow); it is not committed to this repository. Published `1.5.15` still contains the
+stock GPL v3 build and has no lean corresponding-source bundle.
 
 | Component | Version / commit | Source URL | SHA-256 of archive we use | License as stated in source |
 | --- | --- | --- | --- | --- |
@@ -36,7 +37,9 @@ The five upstream archives are pinned in `notice_common.py` and `build.sh`; the 
 - `sources/zlib-da607da739fa6047df13e66a2af6b8bec7c2a498.tar.gz` (`b9258cf6254e7f7c37f1cd61dba943a1c5ea3cff5718c789834dac359094f5f7`)
 
 The eight Debian snapshot files come from
-`http://snapshot.debian.org/archive/debian/20261218T000000Z/pool/main/` and are pinned to:
+`http://snapshot.debian.org/archive/debian/20261218T000000Z/pool/main/` and are pinned to the
+versions `build.sh` checks against the installed `gcc-14` (`14.2.0-19`), gcc-mingw-w64 (`27`) and
+mingw-w64 (`12.0.0-5`) packages:
 
 - `gcc-14_14.2.0.orig.tar.gz` `e162a5ef3f0077ecae598c6556908d2ab80841532df3398072a96a6df6e6aa29`
 - `gcc-14_14.2.0-19.debian.tar.xz` `31cbab4bafa48aa1c540497bd8098cbcf98e673778f927651ed944709f687781`

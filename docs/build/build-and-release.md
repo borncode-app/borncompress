@@ -42,8 +42,8 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
   - `assets\brand\borncompress.ico`
   - `ffmpeg.exe` only (no `ffprobe.exe`)
 - Excludes `*.pdb`, `*.d`, `*.rlib`, `fake-ffmpeg.exe`, `encode-bench.exe` and other `.exe` files.
-- Output: **39 files**; with the shipped lean FFmpeg (~19 MiB) the size is much smaller than the old
-  stock FFmpeg 9.1 payload (~105.5 MiB; runtime + apps ~58 MB).
+- Output: **39 files**; from the next release the lean FFmpeg (~19 MiB) makes the size much smaller
+  than the stock FFmpeg 9.1 payload shipped in 1.5.15 (~105.5 MiB; runtime + apps ~58 MB).
 - `.cargo\config.toml` links the C runtime statically (`+crt-static`), because Windows does not ship
   `VCRUNTIME140.dll` and the MSI does not install it. `package.ps1` stops if an exe still needs it. Cargo
   reads this file from the current directory upwards, so build from inside the repository.
@@ -67,9 +67,13 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
 - Calls `shell_extension\build_msix.ps1 -Version` unless `-ShellStageDir <dir>` is passed (reuses an
   already built and signed shell stage for local verification):
   - compiles `CompressVideoExtension.dll` (`build_cpp.bat` locates MSVC via `vswhere`, static `/MT`)
-  - creates/reuses a self-signed `CN=DiscordVideoCompressor` certificate (`.pfx`/`.cer` are gitignored)
+  - creates/reuses a self-signed `CN=DiscordVideoCompressor` certificate (`.pfx`/`.cer` are gitignored).
+    On a clean runner neither file exists, so it creates a fresh self-signed code-signing certificate
+    in `Cert:\CurrentUser\My`, exports a temporary `.pfx` (password `temp`) and `.cer`, and puts the
+    certificate subject in the manifest `Publisher`; no repository certificate or secret is used
   - stages only `AppxManifest.xml` + logos and packs a ~19 KB sparse package (`MakeAppx /nv`)
-  - signs it with `SignTool` (`/fd SHA256`)
+  - signs it with `SignTool /fd SHA256` using that temporary `.pfx`; the generated `.cer` is staged
+    and trusted by the installer's `TrustShell` action on the target machine
   - with `-ShellStageDir`, validates before clearing `installer\out` that the folder contains
     `CompressVideoExtension.dll`, `BornCompressShell.msix` and `BornCompressShell.cer` (helper scripts
     are not required from the prebuilt folder), reads `AppxManifest.xml` `<Identity Version>` from
@@ -137,26 +141,32 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
 
 ## 4. Releasing (auto-update hook)
 
-`.github/workflows/release.yml` runs on tags `v*` with top-level `contents: read` permissions:
+`.github/workflows/release.yml` runs on tags `v*` with top-level `contents: read` permissions.
+Published `1.5.15` still contains the stock GPL v3 FFmpeg build; the lean pipeline below takes effect
+from the next release.
 
-1. The `lean_ffmpeg` job calls the reusable `.github/workflows/lean-ffmpeg.yml` through
+1. The small `version` job checks that tag `vX.Y.Z` matches `[workspace.package].version` in
+   `native/Cargo.toml` and exposes the `version` output. Both `lean_ffmpeg` and `release` need it, so
+   a wrong tag fails before any build or publish work.
+2. The `lean_ffmpeg` job calls the reusable `.github/workflows/lean-ffmpeg.yml` through
    `uses: ./.github/workflows/lean-ffmpeg.yml`. Its `build` job builds the corresponding-source
    bundle with `make-source-bundle.py`, cross-builds the lean GPL v2+ `ffmpeg.exe` with `build.sh`,
-   exposes the `ffmpeg_sha256` output, and uploads the `lean-ffmpeg` (`ffmpeg.exe`) and
-   `lean-ffmpeg-source` (`BornCompress-FFmpeg-source.zip`) artifacts; its `test` job smoke-tests
+   then runs `scan-notice-sources.py --check` and `make-notices.py` and fails if `installer/licenses`
+   differs from the committed notices. The build job exposes both `ffmpeg_sha256` and
+   `source_sha256`, and uploads the `lean-ffmpeg` (`ffmpeg.exe`) and `lean-ffmpeg-source`
+   (`BornCompress-FFmpeg-source.zip`) artifacts with `overwrite: true`; its `test` job smoke-tests
    `ffmpeg.exe` on Windows. Newly added or updated actions are pinned to commit SHAs with version
    comments; `dtolnay/rust-toolchain@stable` is unchanged from before.
-2. The `release` job (`needs: lean_ffmpeg`, job-level `contents: write`, `id-token: write`,
-   `attestations: write`) first verifies the tag `vX.Y.Z` matches `[workspace.package].version` in
-   `native/Cargo.toml`.
-3. The release job downloads artifact `lean-ffmpeg` to `dist/lean` and `lean-ffmpeg-source` to
-   `corresponding-source` (outside `dist`, which `native\package.ps1` recreates). A verify step
-   asserts the expected `ffmpeg_sha256` from `needs.lean_ffmpeg.outputs.ffmpeg_sha256` is 64
-   lowercase hex characters, computes SHA-256 of `dist\lean\ffmpeg.exe`, compares case-insensitively,
-   throws on mismatch, and copies `ffmpeg.exe` to the repo root.
-4. Before tests/packaging/publishing, `tools/lean-ffmpeg/verify-source-bundle.ps1 -Path
-   corresponding-source\BornCompress-FFmpeg-source.zip` verifies the exact source-bundle entries and
-   hashes.
+3. The `release` job (`needs: [version, lean_ffmpeg]`, job-level `contents: write`, `id-token: write`,
+   `attestations: write`) downloads artifact `lean-ffmpeg` to `dist/lean` and `lean-ffmpeg-source` to
+   `corresponding-source` (outside `dist`, which `native\package.ps1` recreates).
+4. Verify steps assert the expected `ffmpeg_sha256` from
+   `needs.lean_ffmpeg.outputs.ffmpeg_sha256` and `source_sha256` from
+   `needs.lean_ffmpeg.outputs.source_sha256` are 64 lowercase hex characters, compare the SHA-256 of
+   the downloaded `dist\lean\ffmpeg.exe` and `corresponding-source\BornCompress-FFmpeg-source.zip`
+   case-insensitively, throw on mismatch, and copy `ffmpeg.exe` to the repo root. Then
+   `tools/lean-ffmpeg/verify-source-bundle.ps1 -Path corresponding-source\BornCompress-FFmpeg-source.zip`
+   verifies the exact source-bundle entries and hashes.
 5. The notice/license preflight checks the binary against the bundled notices: `ffmpeg.exe -L` must
    report the GNU General Public License version 2 or later (not version 3), and
    `ffmpeg.exe -hide_banner -version` must report FFmpeg 9.1 with `--enable-gpl`,
@@ -164,7 +174,8 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
    `--enable-nvenc` and without `--enable-version3`; both notice files must exist.
 6. `cargo test --workspace` -> `native\package.ps1` -> `installer\build-msi.ps1 -SkipPackage`.
    The workflow runner has MSVC and the Windows SDK, so the C++ shell DLL and sparse package are
-   built/signed with a fresh self-signed cert each run.
+   built/signed with a fresh self-signed cert each run (the `.pfx`/`.cer` files are gitignored; see
+   section 3).
 7. Generate `installer\out\latest.json`:
    ```json
    {"version":"1.5.15","tag":"v1.5.15","msi_url":"https://github.com/borncode-app/borncompress/releases/download/v1.5.15/BornCompress-Setup.msi","sha256":"…","size":47800000}
@@ -172,10 +183,14 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
 8. Attest the MSI with `actions/attest` (pinned to a commit), which records that this workflow built it from
    the tagged commit. Check with `gh attestation verify <msi> -R borncode-app/borncompress`. 1.5.14 and older
    have no attestation.
-9. Create the GitHub Release if missing (`gh release create`, generated notes) and upload
-   `BornCompress-Setup.msi` + `latest.json` + `corresponding-source\BornCompress-FFmpeg-source.zip`
-   (`gh release upload --clobber`). The extra source asset does not change the updater: it still
-   reads `latest.json` and downloads only the MSI.
+9. `scripts\publish-release.ps1` publishes the release without ever exposing an incomplete asset list
+   (checked against the `gh` 2.103.2 manual): it refuses a tag that already has a published release,
+   creates an explicit draft if none exists (or resumes a leftover draft), uploads
+   `BornCompress-Setup.msi`, `latest.json` and `corresponding-source\BornCompress-FFmpeg-source.zip`
+   with `gh release upload --clobber`, verifies the draft asset list has exactly the three non-empty
+   files, publishes with `gh release edit --draft=false`, and verifies the published asset list. It keeps
+   the title `BornCompress <version>`, generated release notes, and the MIT/GPL notes text. The extra
+   source asset does not change the updater: it still reads `latest.json` and downloads only the MSI.
 
 The app reads `https://github.com/borncode-app/borncompress/releases/latest/download/latest.json`
 on launch (falls back to the release API: `latest.json`, then tag + any `.msi` asset), compares versions,
@@ -197,15 +212,17 @@ git push origin main --tags
 
 ## Lean FFmpeg release and corresponding source
 
-The release uses the lean GPL v2+ FFmpeg build from `tools/lean-ffmpeg/` instead of downloading the
-stock GPL v3 essentials build. The reusable/manual `Lean FFmpeg` workflow builds it and produces
-`dist/lean/ffmpeg.exe` and `dist/BornCompress-FFmpeg-source.zip`; the release downloads both
-artifacts, checks the binary SHA-256 and copies it to the repo root, and verifies the source zip
-before the preserved notice preflight, `cargo test`, `native\package.ps1`,
-`installer\build-msi.ps1 -SkipPackage`, `latest.json`, `actions/attest` and release creation/upload.
-The source bundle stays in `corresponding-source\` (not `dist\`) and is uploaded next to the MSI and
-`latest.json`. The existing preflight (`ffmpeg -L` reports GPL version 2 or later; `ffmpeg -version`
-reports FFmpeg 9.1 with the libraries in the notices) passes for the lean binary.
+From the next release, the release uses the lean GPL v2+ FFmpeg build from `tools/lean-ffmpeg/` instead
+of downloading the stock GPL v3 essentials build. Published `1.5.15` still contains the stock GPL v3
+build; it has no lean `ffmpeg.exe` and no corresponding-source zip. The reusable/manual `Lean FFmpeg`
+workflow builds the lean binary and produces `dist/lean/ffmpeg.exe` and
+`dist/BornCompress-FFmpeg-source.zip`; the release downloads both artifacts, checks the binary and
+source-bundle SHA-256 values from the workflow outputs, copies `ffmpeg.exe` to the repo root, and
+verifies the source zip before the preserved notice preflight, `cargo test`, `native\package.ps1`,
+`installer\build-msi.ps1 -SkipPackage`, `latest.json`, `actions/attest` and draft-first release
+publish. The source bundle stays in `corresponding-source\` (not `dist\`) and is uploaded next to the
+MSI and `latest.json`. The existing preflight (`ffmpeg -L` reports GPL version 2 or later;
+`ffmpeg -version` reports FFmpeg 9.1 with the libraries in the notices) passes for the lean binary.
 
 ### Automatic corresponding-source bundle
 
@@ -249,21 +266,48 @@ fixed timestamps and sorted entries (about 119 MiB). It contains:
 (the release verifier) reject a missing zip, missing/empty/unexpected entries, missing
 `SHA256SUMS.txt`, any expected file not listed in `SHA256SUMS.txt`, or any SHA-256 mismatch. The
 upstream URLs are in `make-source-bundle.py` and `build.sh`; the Debian files come from
-`http://snapshot.debian.org/archive/debian/20261218T000000Z/pool/main/`.
+`http://snapshot.debian.org/archive/debian/20261218T000000Z/pool/main/`. `build.sh` fails before
+building if the installed GCC (`gcc-14` `14.2.0-19`), gcc-mingw-w64 (`27`) or mingw-w64 (`12.0.0-5`)
+package source versions differ from the `make-source-bundle.py` pins; keep the constants in sync.
+
+### Urgent releases and recovery
+
+- **Temporary outage (GitHub Actions or network):** re-run the failed jobs of the same workflow run
+  (`gh run rerun <run-id> --failed` or **Re-run failed jobs** in GitHub). The publish script resumes
+  a leftover draft and refuses to touch an already published release; do not delete the tag or create
+  a second release.
+- **Long outage (build container or upstream sources unavailable):** only possible once a lean
+  release exists, so not for `1.5.15`. Reuse `ffmpeg.exe` and `BornCompress-FFmpeg-source.zip` from
+  the last good lean release with pinned SHA-256 hashes:
+  1. Download that release's `BornCompress-Setup.msi` and `BornCompress-FFmpeg-source.zip`. Extract
+     `ffmpeg.exe` from the MSI (`msiexec /a BornCompress-Setup.msi /qn TARGETDIR=<dir>`). Record the
+     SHA-256 of the extracted `ffmpeg.exe` and of the source zip, and verify the zip with
+     `verify-source-bundle.ps1` and the binary with the release notice preflight.
+  2. For that release only, make a small documented patch to `.github/workflows/release.yml`:
+     replace the `lean_ffmpeg` reusable-workflow job with a one-off job that downloads the pinned
+     MSI and source zip from the last good release tag, verifies the recorded hashes, extracts
+     `ffmpeg.exe`, and exposes the same `ffmpeg_sha256`/`source_sha256` outputs to the existing
+     `release` job. Commit the patch with the release version, and revert it after upstream recovers.
+     Do not add inputs, toggles or a configuration system for this path.
+- **Broken workflow:** fix the workflow in a commit, bump the patch version (for example `1.5.15`
+  to `1.5.16`) with the normal version files, `Versioning` and `decisions.md` updates, then tag and
+  push the new version. Never reuse or overwrite a failed tag or published release; the publish
+  script stops with a clear error if a published release already exists for the tag.
 
 ### Clean developer build and first real CI run
 
 From a clean clone, rebuild with Docker (`docker build --platform linux/amd64 -t
 born-lean-ffmpeg-builder -f tools/lean-ffmpeg/Dockerfile tools/lean-ffmpeg`, then `docker run --rm
 -v "${PWD}:/work" -w /work -e JOBS=4 born-lean-ffmpeg-builder bash tools/lean-ffmpeg/build.sh`),
-or extract the published corresponding-source zip and follow its `README.md`. To regenerate notices
-after that build run `python tools/lean-ffmpeg/scan-notice-sources.py` and `python
-tools/lean-ffmpeg/make-notices.py` (see `docs/integrations/ffmpeg.md`).
+or extract the corresponding-source zip and follow its `README.md`. To regenerate notices after that
+build run `python tools/lean-ffmpeg/scan-notice-sources.py` and `python tools/lean-ffmpeg/make-notices.py`
+(see `docs/integrations/ffmpeg.md`). The Dockerfile apt step retries up to five times.
 
 Not yet exercised on GitHub Actions: the first real run of the reusable workflow
-(`workflow_call`/build/test), artifact transfer between `lean_ffmpeg` and `release`, the
-`actions/attest` step and release publish upload still needs to happen on a real tag; local
-container validation is not a CI run.
+(`workflow_call`/build/test), the version job, the clean-build notice diff check, artifact transfer
+between `lean_ffmpeg` and `release`, both SHA-256 outputs, the `actions/attest` step and the
+draft-first release publish still need to happen on a real tag; local container validation is not a
+CI run.
 
 ## 5. Windows 11 modern context menu (MSIX)
 
@@ -293,7 +337,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 
 ## Release Checklist
 
-- [ ] **Lean FFmpeg and source:** the `Lean FFmpeg` workflow builds the lean GPL v2+ `ffmpeg.exe`, the release preflight passes (`-L` reports GPL version 2 or later; `-version` reports FFmpeg 9.1 with the configuration flags in the notices), and `verify-source-bundle.ps1` accepts `BornCompress-FFmpeg-source.zip`; the release uploads the source zip next to the MSI (first real GitHub Actions run of `workflow_call`/build/test/artifact transfer/attest/publish still required)
+- [ ] **Lean FFmpeg and source:** the `Lean FFmpeg` workflow builds the lean GPL v2+ `ffmpeg.exe`, the clean-build notice check keeps `installer/licenses` unchanged, both SHA-256 outputs are verified in release, the release preflight passes (`-L` reports GPL version 2 or later; `-version` reports FFmpeg 9.1 with the configuration flags in the notices), and `verify-source-bundle.ps1` accepts `BornCompress-FFmpeg-source.zip`; the draft-first release publishes the source zip next to the MSI (first real GitHub Actions run of `workflow_call`/build/test/artifact transfer/attest/publish still required)
 - [ ] `cargo test --workspace --manifest-path native\Cargo.toml` passes
 - [ ] `cargo clippy --workspace --all-targets --manifest-path native\Cargo.toml` is clean
 - [ ] `.\native\package.ps1` succeeds (expect 39 files)
