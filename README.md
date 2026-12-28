@@ -27,6 +27,27 @@ once), includes FFmpeg, and adds the right-click command.
 You get a Start menu shortcut, a desktop shortcut, the app, and **Compress to ~19MB** in the
 right-click menu for video files.
 
+### Check it for viruses yourself
+
+1. Download `BornCompress-Setup.msi` from [Releases](https://github.com/borncode-app/borncompress/releases/latest).
+2. Open [virustotal.com](https://www.virustotal.com/gui/home/upload), choose the file, and click **Confirm upload**.
+   If it was scanned before, click **Reanalyze** for a fresh result.
+3. Check that you scanned the file we published. Run this in PowerShell:
+
+   ```powershell
+   Get-FileHash "$HOME\Downloads\BornCompress-Setup.msi"
+   ```
+
+   The hash must match the SHA-256 on the VirusTotal page and the one next to the file on the release page.
+   If a single byte of the file changes, the hash changes too.
+
+Version 1.5.13, scanned on December 28, 2026: 0 of 60 security vendors flagged the installer.
+[See the live result](https://www.virustotal.com/gui/file/c048a62da7058a3590b8b5da9d456cebf2d90a6ae752e6a1a4b8c2293d6b89fa).
+
+<img src="docs/demo/virustotal-1.5.13.png" width="760" alt="VirusTotal result for the 1.5.13 installer: 0 of 60 vendors flagged it">
+
+The installer isn't signed with a paid Windows certificate, so SmartScreen may still show a warning.
+
 ### Repair or uninstall
 
 Open the same installer again, or uninstall from *Settings > Apps > Installed apps*. Uninstalling
