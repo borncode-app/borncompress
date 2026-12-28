@@ -35,6 +35,7 @@
 | Trim UI or FFmpeg trim args | `docs/features/compression-workflow.md`, `docs/features/entry-modes.md` |
 | Adding or modifying UI strings (English) | `docs/reference/ui-strings.md`, `DESIGN.md` |
 | Changing FFmpeg commands or path discovery | `docs/integrations/ffmpeg.md` |
+| Rebuilding the experimental lean FFmpeg | `docs/integrations/ffmpeg.md` (Lean Experimental Build), `tools/lean-ffmpeg/` |
 | Auto-update / GitHub release workflow | `docs/build/build-and-release.md`, `docs/architecture/structure.md` |
 | Installer (MSI) or MSIX shell extension | `docs/build/build-and-release.md`, `docs/integrations/shell-extension.md` |
 | Writing tests | `docs/testing/testing-strategy.md` |
@@ -49,6 +50,8 @@
 borncompress/
 ├── .claude/rules/               # Stable rules (coding style, English UI, no botsplaining)
 ├── .github/workflows/release.yml # Tag v* -> tests, package, MSI, latest.json, GitHub Release
+├── .github/workflows/lean-ffmpeg.yml # Manual lean FFmpeg build + smoke test (experiment)
+├── tools/lean-ffmpeg/           # Experimental MinGW ffmpeg.exe cross-build + smoke test
 ├── docs/
 │   ├── _index.md                # Documentation navigation hub
 │   ├── project/overview.md      # Project identity and context
@@ -174,6 +177,7 @@ When creating or significantly modifying a feature:
 
 - **English-only UI, no botsplaining** - see [[docs/reference/ui-strings]] and `DESIGN.md`
 - **FFmpeg required but not in repo** - single `ffmpeg.exe`; see [[docs/integrations/ffmpeg]]
+- **Lean FFmpeg is experimental** - `tools/lean-ffmpeg/` builds a standalone candidate into `dist\lean\ffmpeg.exe` via a manual workflow only; not wired into packaging or releases; see [[docs/integrations/ffmpeg]]
 - **Bitrate formula is approximate** - output may vary; see [[docs/reference/constants]]
 - **NVENC can overshoot on long low-bitrate inputs** - `EncodeJob::run` retries with x264 when the result is over 19 MB; see [[docs/reference/constants]]
 - **Context menu is video-only** - never register under `*`; see [[docs/integrations/shell-extension]]
