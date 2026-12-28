@@ -42,7 +42,8 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
   - `assets\brand\borncompress.ico`
   - `ffmpeg.exe` only (no `ffprobe.exe`)
 - Excludes `*.pdb`, `*.d`, `*.rlib`, `fake-ffmpeg.exe`, `encode-bench.exe` and other `.exe` files.
-- Current output: **39 files, ~163.6 MB** (FFmpeg 9.1 is ~105.5 MiB; runtime + apps ~58 MB).
+- Output: **39 files**; with the shipped lean FFmpeg (~19 MiB) the size is much smaller than the old
+  stock FFmpeg 9.1 payload (~105.5 MiB; runtime + apps ~58 MB).
 - `.cargo\config.toml` links the C runtime statically (`+crt-static`), because Windows does not ship
   `VCRUNTIME140.dll` and the MSI does not install it. `package.ps1` stops if an exe still needs it. Cargo
   reads this file from the current directory upwards, so build from inside the repository.
@@ -69,13 +70,20 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
   - creates/reuses a self-signed `CN=DiscordVideoCompressor` certificate (`.pfx`/`.cer` are gitignored)
   - stages only `AppxManifest.xml` + logos and packs a ~19 KB sparse package (`MakeAppx /nv`)
   - signs it with `SignTool` (`/fd SHA256`)
+  - with `-ShellStageDir`, validates before clearing `installer\out` that the folder contains
+    `CompressVideoExtension.dll`, `BornCompressShell.msix` and `BornCompressShell.cer` (helper scripts
+    are not required from the prebuilt folder), reads `AppxManifest.xml` `<Identity Version>` from
+    the MSIX with .NET `ZipFile`/disposal and requires `$Version.0` when `$Version` is X.Y.Z (or
+    `$Version` otherwise), throwing on a mismatch or missing manifest/version; staging copies only
+    those three artifacts from `-ShellStageDir` and copies the five helper scripts from
+    `installer\shell\`
 - Stages `installer\out\shell`: `CompressVideoExtension.dll` (goes to the app root),
   `BornCompressShell.msix`, `BornCompressShell.cer`, `register-shell.ps1`,
   `unregister-shell.ps1`, `trust-shell.ps1`, `untrust-shell.ps1`, `remove-per-user.ps1`.
 - Generates `installer\out\Files.wxs` (deterministic IDs, one component per file plus the root
   shell DLL and the `shell\` folder) and compiles `installer\BornCompress.wxs` + `Ui.wxs`.
-- Output: `installer\out\BornCompress-Setup.msi` (**~49.4 MB**, embedded CAB, mszip; **49 files**
-  installed, including the two FFmpeg license/notice files).
+- Output: `installer\out\BornCompress-Setup.msi` (embedded CAB, mszip; **49 files** installed,
+  including the two FFmpeg license/notice files; size is dominated by `ffmpeg.exe`).
 - Per-machine MSI (`InstallScope=perMachine`, `Platform=x64`; Windows shows UAC):
   - installs to `C:\Program Files\BornCompress`
   - All Users Start Menu shortcut and Public Desktop shortcut `BornCompress`
@@ -129,31 +137,45 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
 
 ## 4. Releasing (auto-update hook)
 
-`.github/workflows/release.yml` runs on tags `v*`:
+`.github/workflows/release.yml` runs on tags `v*` with top-level `contents: read` permissions:
 
-1. Verify the tag `vX.Y.Z` matches `[workspace.package].version` in `native/Cargo.toml`.
-2. Download pinned FFmpeg 9.1 essentials (`ffmpeg-9.1-essentials_build.zip`, SHA-256
-   `B9BBBB3ACECE000CBEEC994F856649354E52C773807841E78908374B24D658FD`) from the
-   `GyanD/codexffmpeg` GitHub release and copy `ffmpeg.exe` to the repo root.
-   Before any packaging, the workflow verifies the binary against the bundled notices:
-   `ffmpeg.exe -L` must report the GNU General Public License version 2 or later (not version 3),
-   and `ffmpeg.exe -hide_banner -version` must report FFmpeg 9.1 with `--enable-gpl`,
+1. The `lean_ffmpeg` job calls the reusable `.github/workflows/lean-ffmpeg.yml` through
+   `uses: ./.github/workflows/lean-ffmpeg.yml`. Its `build` job builds the corresponding-source
+   bundle with `make-source-bundle.py`, cross-builds the lean GPL v2+ `ffmpeg.exe` with `build.sh`,
+   exposes the `ffmpeg_sha256` output, and uploads the `lean-ffmpeg` (`ffmpeg.exe`) and
+   `lean-ffmpeg-source` (`BornCompress-FFmpeg-source.zip`) artifacts; its `test` job smoke-tests
+   `ffmpeg.exe` on Windows. Newly added or updated actions are pinned to commit SHAs with version
+   comments; `dtolnay/rust-toolchain@stable` is unchanged from before.
+2. The `release` job (`needs: lean_ffmpeg`, job-level `contents: write`, `id-token: write`,
+   `attestations: write`) first verifies the tag `vX.Y.Z` matches `[workspace.package].version` in
+   `native/Cargo.toml`.
+3. The release job downloads artifact `lean-ffmpeg` to `dist/lean` and `lean-ffmpeg-source` to
+   `corresponding-source` (outside `dist`, which `native\package.ps1` recreates). A verify step
+   asserts the expected `ffmpeg_sha256` from `needs.lean_ffmpeg.outputs.ffmpeg_sha256` is 64
+   lowercase hex characters, computes SHA-256 of `dist\lean\ffmpeg.exe`, compares case-insensitively,
+   throws on mismatch, and copies `ffmpeg.exe` to the repo root.
+4. Before tests/packaging/publishing, `tools/lean-ffmpeg/verify-source-bundle.ps1 -Path
+   corresponding-source\BornCompress-FFmpeg-source.zip` verifies the exact source-bundle entries and
+   hashes.
+5. The notice/license preflight checks the binary against the bundled notices: `ffmpeg.exe -L` must
+   report the GNU General Public License version 2 or later (not version 3), and
+   `ffmpeg.exe -hide_banner -version` must report FFmpeg 9.1 with `--enable-gpl`,
    `--enable-libx264`, `--enable-libdav1d`, `--enable-zlib`, `--enable-ffnvcodec` and
-   `--enable-nvenc` and without `--enable-version3`; both notice files must exist. The stock GPL v3
-   essentials download currently fails this check, so no package is built until the lean switch
-   lands (see the blocker below).
-3. `cargo test --workspace` -> `native\package.ps1` -> `installer\build-msi.ps1 -SkipPackage`.
+   `--enable-nvenc` and without `--enable-version3`; both notice files must exist.
+6. `cargo test --workspace` -> `native\package.ps1` -> `installer\build-msi.ps1 -SkipPackage`.
    The workflow runner has MSVC and the Windows SDK, so the C++ shell DLL and sparse package are
    built/signed with a fresh self-signed cert each run.
-4. Generate `installer\out\latest.json`:
+7. Generate `installer\out\latest.json`:
    ```json
    {"version":"1.5.15","tag":"v1.5.15","msi_url":"https://github.com/borncode-app/borncompress/releases/download/v1.5.15/BornCompress-Setup.msi","sha256":"…","size":47800000}
    ```
-5. Attest the MSI with `actions/attest` (pinned to a commit), which records that this workflow built it from
+8. Attest the MSI with `actions/attest` (pinned to a commit), which records that this workflow built it from
    the tagged commit. Check with `gh attestation verify <msi> -R borncode-app/borncompress`. 1.5.14 and older
    have no attestation.
-6. Create the GitHub Release if missing (`gh release create`, generated notes) and upload
-   `BornCompress-Setup.msi` + `latest.json` (`gh release upload --clobber`).
+9. Create the GitHub Release if missing (`gh release create`, generated notes) and upload
+   `BornCompress-Setup.msi` + `latest.json` + `corresponding-source\BornCompress-FFmpeg-source.zip`
+   (`gh release upload --clobber`). The extra source asset does not change the updater: it still
+   reads `latest.json` and downloads only the MSI.
 
 The app reads `https://github.com/borncode-app/borncompress/releases/latest/download/latest.json`
 on launch (falls back to the release API: `latest.json`, then tag + any `.msi` asset), compares versions,
@@ -173,48 +195,75 @@ git tag v1.5.15
 git push origin main --tags
 ```
 
-## Before the next release: lean FFmpeg, preflight blocker and corresponding source
+## Lean FFmpeg release and corresponding source
 
-The installed `FFMPEG-COPYING.GPLv2.txt` and `THIRD-PARTY-NOTICES.txt` describe the lean GPL v2+
-FFmpeg build from `tools/lean-ffmpeg/`. `.github/workflows/release.yml` still downloads the stock
-GPL v3 FFmpeg 9.1 essentials build. Its new preflight step (`ffmpeg -L` must report GPL version 2 or
-later; `ffmpeg -version` must report FFmpeg 9.1 with the libraries in the notices) rejects that
-binary before packaging. The release switch and the corresponding-source attachments must land
-before the next release.
+The release uses the lean GPL v2+ FFmpeg build from `tools/lean-ffmpeg/` instead of downloading the
+stock GPL v3 essentials build. The reusable/manual `Lean FFmpeg` workflow builds it and produces
+`dist/lean/ffmpeg.exe` and `dist/BornCompress-FFmpeg-source.zip`; the release downloads both
+artifacts, checks the binary SHA-256 and copies it to the repo root, and verifies the source zip
+before the preserved notice preflight, `cargo test`, `native\package.ps1`,
+`installer\build-msi.ps1 -SkipPackage`, `latest.json`, `actions/attest` and release creation/upload.
+The source bundle stays in `corresponding-source\` (not `dist\`) and is uploaded next to the MSI and
+`latest.json`. The existing preflight (`ffmpeg -L` reports GPL version 2 or later; `ffmpeg -version`
+reports FFmpeg 9.1 with the libraries in the notices) passes for the lean binary.
 
-Corresponding source checklist for the lean build (attach these to the GitHub Release at the release
-tag):
+### Automatic corresponding-source bundle
 
-- [ ] `tools/lean-ffmpeg/build.sh` and `tools/lean-ffmpeg/Dockerfile` as of the release tag, with
-      the other build inputs in `tools/lean-ffmpeg/` (`THIRD-PARTY.md`, `make-notices.py`,
-      `notice-sources.txt`)
-- [ ] FFmpeg 9.1: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
-      (SHA-256 `1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433`)
-- [ ] x264 commit `31e19f92f00c7003fa115047ce50978bc98c3a0d`:
-      https://github.com/mirror/x264/archive/31e19f92f00c7003fa115047ce50978bc98c3a0d.tar.gz
-      (SHA-256 `d053c9d86988d6bc78237ca5205865c5ddf99c98ef4cd9927eec8f6d388f6dd9`)
-- [ ] dav1d 1.5.5 commit `6c7bee685677fd997a431302be4fea8ea4017606`:
-      https://github.com/videolan/dav1d/archive/6c7bee685677fd997a431302be4fea8ea4017606.tar.gz
-      (SHA-256 `725d0ebe5bd19316aaaeee84a170b0f6f3930fc7cf53fa0c5bbe3c86ba1c2b15`)
-- [ ] zlib 1.3.2 commit `da607da739fa6047df13e66a2af6b8bec7c2a498`:
-      https://github.com/madler/zlib/archive/da607da739fa6047df13e66a2af6b8bec7c2a498.tar.gz
-      (SHA-256 `b9258cf6254e7f7c37f1cd61dba943a1c5ea3cff5718c789834dac359094f5f7`)
-- [ ] nv-codec-headers commit `88fee5c37318c991a8762d423530f91681e32e3a`:
-      https://github.com/FFmpeg/nv-codec-headers/archive/88fee5c37318c991a8762d423530f91681e32e3a.tar.gz
-      (SHA-256 `a5f838f82e6208505102c2ce257673288846b18092f1f66368340b1338cd93f4`)
-- [ ] MinGW runtime source packages from the pinned `snapshot.debian.org` timestamp
-      `20261218T000000Z` (paths checked HTTP 200 at that snapshot; the archives themselves were not
-      downloaded or hashed):
-      - GCC 14.2.0 / `gcc-14` `14.2.0-19`, which builds libgcc:
-        http://snapshot.debian.org/archive/debian/20261218T000000Z/pool/main/g/gcc-14/gcc-14_14.2.0.orig.tar.gz
-        and
-        http://snapshot.debian.org/archive/debian/20261218T000000Z/pool/main/g/gcc-14/gcc-14_14.2.0-19.debian.tar.xz
-      - `gcc-mingw-w64` `27` packaging source:
-        http://snapshot.debian.org/archive/debian/20261218T000000Z/pool/main/g/gcc-mingw-w64/gcc-mingw-w64_27.tar.xz
-      - `mingw-w64` `12.0.0-5` CRT source:
-        http://snapshot.debian.org/archive/debian/20261218T000000Z/pool/main/m/mingw-w64/mingw-w64_12.0.0.orig.tar.bz2
-        and
-        http://snapshot.debian.org/archive/debian/20261218T000000Z/pool/main/m/mingw-w64/mingw-w64_12.0.0-5.debian.tar.xz
+`python tools/lean-ffmpeg/make-source-bundle.py` (run by the lean workflow before `build.sh`, so the
+runner user owns `build/lean` and `dist`; the container then reuses the verified upstream archives)
+downloads missing sources with retries into a cache under `build/lean/`, verifies every pinned
+SHA-256, parses each Debian `.dsc` `Checksums-Sha256` block to assert its archive hashes agree with
+the pins, and writes `dist/BornCompress-FFmpeg-source.zip` atomically with
+fixed timestamps and sorted entries (about 119 MiB). It contains:
+
+- `README.md` (rebuild/smoke-test/notice instructions) and `SHA256SUMS.txt` (sha256sum-compatible
+  list for every other file)
+- `tools/lean-ffmpeg/` build/tool files: `build.sh`, `Dockerfile`, `THIRD-PARTY.md`,
+  `extract-mingw-doc.sh`, `make-notices.py`, `make-source-bundle.py`, `notice-sources.txt`,
+  `notice_common.py`, `scan-notice-sources.py`, `smoke-test.ps1`, `verify-source-bundle.ps1`
+- `installer/licenses/FFMPEG-COPYING.GPLv2.txt` and `THIRD-PARTY-NOTICES.txt`
+- the five upstream archives under `sources/`: `ffmpeg-9.1.tar.xz`,
+  `x264-31e19f92f00c7003fa115047ce50978bc98c3a0d.tar.gz`,
+  `dav1d-6c7bee685677fd997a431302be4fea8ea4017606.tar.gz`,
+  `nv-codec-headers-88fee5c37318c991a8762d423530f91681e32e3a.tar.gz`,
+  `zlib-da607da739fa6047df13e66a2af6b8bec7c2a498.tar.gz`
+- the eight Debian snapshot files under `sources/` (from snapshot `20261218T000000Z`):
+  - `gcc-14_14.2.0.orig.tar.gz`
+    `e162a5ef3f0077ecae598c6556908d2ab80841532df3398072a96a6df6e6aa29`
+  - `gcc-14_14.2.0-19.debian.tar.xz`
+    `31cbab4bafa48aa1c540497bd8098cbcf98e673778f927651ed944709f687781`
+  - `gcc-14_14.2.0-19.dsc`
+    `7db1e202cce66617e9134a662c877a3a773de5b612fd52179815877e0ecfb847`
+  - `gcc-mingw-w64_27.tar.xz`
+    `c1bf57cbe5f952ee5a7fa8b3e91dd031474e5ce61f468628f48b00e5bcbe8e30`
+  - `gcc-mingw-w64_27.dsc`
+    `492f2ba821e43a3d40817841bd32caa5d49673fe66921bf5ba9c8b81c391dfea`
+  - `mingw-w64_12.0.0.orig.tar.bz2`
+    `cc41898aac4b6e8dd5cffd7331b9d9515b912df4420a3a612b5ea2955bbeed2f`
+  - `mingw-w64_12.0.0-5.debian.tar.xz`
+    `27513ca9c5730bc58eadda089022979b40fa1a5c05893ca3e339345d8c832dba`
+  - `mingw-w64_12.0.0-5.dsc`
+    `534adcd192d222180ebdda13c8efa9270dcc94a560739944e8d91ea8b3f85ea1`
+
+`make-source-bundle.py --verify <zip>` and `tools/lean-ffmpeg/verify-source-bundle.ps1 -Path <zip>`
+(the release verifier) reject a missing zip, missing/empty/unexpected entries, missing
+`SHA256SUMS.txt`, any expected file not listed in `SHA256SUMS.txt`, or any SHA-256 mismatch. The
+upstream URLs are in `make-source-bundle.py` and `build.sh`; the Debian files come from
+`http://snapshot.debian.org/archive/debian/20261218T000000Z/pool/main/`.
+
+### Clean developer build and first real CI run
+
+From a clean clone, rebuild with Docker (`docker build --platform linux/amd64 -t
+born-lean-ffmpeg-builder -f tools/lean-ffmpeg/Dockerfile tools/lean-ffmpeg`, then `docker run --rm
+-v "${PWD}:/work" -w /work -e JOBS=4 born-lean-ffmpeg-builder bash tools/lean-ffmpeg/build.sh`),
+or extract the published corresponding-source zip and follow its `README.md`. To regenerate notices
+after that build run `python tools/lean-ffmpeg/scan-notice-sources.py` and `python
+tools/lean-ffmpeg/make-notices.py` (see `docs/integrations/ffmpeg.md`).
+
+Not yet exercised on GitHub Actions: the first real run of the reusable workflow
+(`workflow_call`/build/test), artifact transfer between `lean_ffmpeg` and `release`, the
+`actions/attest` step and release publish upload still needs to happen on a real tag; local
+container validation is not a CI run.
 
 ## 5. Windows 11 modern context menu (MSIX)
 
@@ -244,17 +293,17 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 
 ## Release Checklist
 
-- [ ] **Release blocker:** the bundled `ffmpeg.exe` passes the release preflight (`-L` reports GPL version 2 or later; `-version` reports FFmpeg 9.1 with the configuration flags in the notices), the lean switch has landed, and the corresponding-source checklist above (including `tools/lean-ffmpeg/build.sh` and `Dockerfile` at the release tag) is attached to the release
+- [ ] **Lean FFmpeg and source:** the `Lean FFmpeg` workflow builds the lean GPL v2+ `ffmpeg.exe`, the release preflight passes (`-L` reports GPL version 2 or later; `-version` reports FFmpeg 9.1 with the configuration flags in the notices), and `verify-source-bundle.ps1` accepts `BornCompress-FFmpeg-source.zip`; the release uploads the source zip next to the MSI (first real GitHub Actions run of `workflow_call`/build/test/artifact transfer/attest/publish still required)
 - [ ] `cargo test --workspace --manifest-path native\Cargo.toml` passes
 - [ ] `cargo clippy --workspace --all-targets --manifest-path native\Cargo.toml` is clean
-- [ ] `.\native\package.ps1` succeeds (expect 39 files, ~163.6 MB)
-- [ ] `.\installer\build-msi.ps1` succeeds (~49.4 MB, 49 files installed); elevated install/uninstall is clean; click through install, maintenance and uninstall
+- [ ] `.\native\package.ps1` succeeds (expect 39 files)
+- [ ] `.\installer\build-msi.ps1` succeeds (49 files installed); elevated install/uninstall is clean; click through install, maintenance and uninstall
 - [ ] Smoke test `dist\BornCompress.exe` (empty, pick/drop, trim + apply + compress to ~19MB, Save to remembered across restart, copy path, Done `Show in folder` selects the output in its real folder even when the path has spaces, cancel, close mid-encode, long warning, error details, light/dark, update banner with local feed)
 - [ ] Smoke test `dist\BornCompress-cli.exe` (copy path, encode, `--yes`, `--version`, error codes)
 - [ ] `cargo run --release --manifest-path native\Cargo.toml -p borncompress-bench --bin encode-bench` if encoding changed
 - [ ] MSIX version bumped with the app; elevated install trusts the cert, registers the sparse package, the Windows 11 right-click menu shows **Compress to ~19MB**, and clicking it opens Trim with the BornCompress icon in the taskbar (no gray placeholder)
 - [ ] README/DESIGN screenshots refreshed if the UI changed
-- [ ] Tag `vX.Y.Z` equal to `Cargo.toml` version; release workflow publishes MSI + latest.json
+- [ ] Tag `vX.Y.Z` equal to `Cargo.toml` version; release workflow publishes MSI + latest.json + `BornCompress-FFmpeg-source.zip`
 - [ ] Scan the MSI downloaded from the GitHub Release (not a local build) on virustotal.com; add the real result, link and screenshot to the release notes, including any detections. README holds only the steps, no per-version results
 
 ## Release hooks

@@ -12,8 +12,11 @@ trim still frames (`-frames:v 1`), probes NVENC, remuxes small files, and encode
 
 ## Context Snapshot
 
-- Required binary: one `ffmpeg.exe` (~100 MB; essentials or full build)
-- Not committed; `native/package.ps1` copies repo-root `ffmpeg.exe` into `dist\`; MSI bundles it
+- Required binary: one `ffmpeg.exe` from the lean GPL v2+ MinGW build (~19 MiB stripped), built by
+  `tools/lean-ffmpeg/`; not committed
+- Shipping: the reusable `Lean FFmpeg` workflow builds it; the release workflow verifies its SHA-256,
+  copies it to the repo root, then `native/package.ps1` copies it into `dist\` and the MSI bundles it
+  with `installer\licenses\FFMPEG-COPYING.GPLv2.txt` and `THIRD-PARTY-NOTICES.txt`
 - Discovery: `borncompress_core::find_ffmpeg` in `native/crates/core/src/lib.rs`
 - Commands: `build_ffmpeg_command`, `copy_or_remux`, `run_ffmpeg`, `extract_frame`
 
@@ -29,7 +32,10 @@ trim still frames (`-frames:v 1`), probes NVENC, remuxes small files, and encode
 
 ## Setup
 
-- Download FFmpeg 5.x+ for Windows (an essentials build is enough)
+- Get the lean `ffmpeg.exe`:
+  - run the manually dispatched `Lean FFmpeg` GitHub Actions workflow and download the `lean-ffmpeg`
+    artifact (or build locally with Docker / rebuild from the corresponding-source zip below), or
+  - reuse an existing lean `dist\lean\ffmpeg.exe`
 - Put `ffmpeg.exe` in the repo root for local builds (`native\package.ps1` copies it to `dist\`), or
   beside `BornCompress.exe`, or make it available on `PATH`
 
@@ -138,20 +144,60 @@ or timeout falls back to x264. Cached per FFmpeg path. Override: `BORNCOMPRESS_E
 - **Reactor setup** stages unused WebView2 DLLs; `native\package.ps1` drops
   `Microsoft.Web.WebView2.Core.dll` and non-English locales.
 
-## Lean Experimental Build (not shipped)
+## Lean FFmpeg Build (shipped)
 
-`tools/lean-ffmpeg/` builds an experimental standalone Windows x64 `ffmpeg.exe` with MinGW-w64
-and static libraries. It is not wired into `package.ps1`, the MSI or releases; the candidate goes to
-`dist\lean\ffmpeg.exe` and no binary is committed.
+`tools/lean-ffmpeg/` builds the standalone Windows x64 `ffmpeg.exe` with MinGW-w64 and static
+libraries. It is the GPL v2+ binary bundled in BornCompress releases; the local candidate goes to
+`dist\lean\ffmpeg.exe` and no binary is committed. The release workflow downloads the `lean-ffmpeg`
+and `lean-ffmpeg-source` artifacts, verifies the binary SHA-256 and corresponding-source zip, and
+copies `ffmpeg.exe` to the repo root before packaging.
 
-### Reproduction
+### Workflow and artifacts
+
+`.github/workflows/lean-ffmpeg.yml` is both manually dispatchable (`workflow_dispatch`) and reusable
+(`workflow_call`, called by `release.yml` through the `lean_ffmpeg` job). It has `contents: read`
+permissions and exposes the `ffmpeg_sha256` output (the built `dist/lean/ffmpeg.exe` hash). The build
+job runs on Ubuntu, builds the pinned Docker image, runs `tools/lean-ffmpeg/make-source-bundle.py`
+(before the container build so the runner owns the cache/output directories), runs `build.sh` using
+those cached upstream archives, and uploads two artifacts:
+
+- `lean-ffmpeg` — `dist/lean/ffmpeg.exe`
+- `lean-ffmpeg-source` — `dist/BornCompress-FFmpeg-source.zip`
+
+The Windows test job downloads `lean-ffmpeg` into `dist/lean` and runs
+`tools/lean-ffmpeg/smoke-test.ps1 -Ffmpeg dist/lean/ffmpeg.exe`. Build and test timeouts are 60 and
+15 minutes. The corresponding-source zip (built by `tools/lean-ffmpeg/make-source-bundle.py`, about
+119 MiB) contains `README.md`, `SHA256SUMS.txt`, all `tools/lean-ffmpeg/` build/notice files, both
+`installer/licenses/` notices, the five pinned upstream archives and eight pinned Debian snapshot
+source files; `verify-source-bundle.ps1` checks it before packaging in the release workflow.
+
+**CI status:** the GitHub Actions workflow has **not** yet run on GitHub. The Dockerfile and build
+steps were validated locally in the pinned builder container (including archive hash checks and the
+notice scan); `workflow_call`/build/test/artifact transfer and release publishing still need the
+first real GitHub Actions run. `workflow_dispatch` workflows only appear once the workflow file is
+on the default branch.
+
+### Local build and clean-clone notice regeneration
 
 ```powershell
 docker build --platform linux/amd64 -t born-lean-ffmpeg-builder -f tools/lean-ffmpeg/Dockerfile tools/lean-ffmpeg
-docker run --rm --name born-lean-task1 -v "${PWD}:/work" -w /work born-lean-ffmpeg-builder bash tools/lean-ffmpeg/build.sh
+docker run --rm --name born-lean-task1 -v "${PWD}:/work" -w /work -e JOBS=4 born-lean-ffmpeg-builder bash tools/lean-ffmpeg/build.sh
+python tools/lean-ffmpeg/scan-notice-sources.py   # --check verifies without writing
+python tools/lean-ffmpeg/make-notices.py
 pwsh tools/lean-ffmpeg/smoke-test.ps1 -Ffmpeg dist/lean/ffmpeg.exe
 ```
 
+- To rebuild from the published corresponding source instead, extract
+  `BornCompress-FFmpeg-source.zip` and follow its `README.md`: copy the five archives from `sources/`
+  into `build/lean/` under the names `ffmpeg.tar.xz`, `dav1d.tar.gz`, `nv.tar.gz`, `x264.tar.gz`,
+  `zlib.tar.gz`, then run the same Docker build and `docker run` commands.
+- `build.sh` calls `extract-mingw-doc.sh` (which copies the three Debian copyright/license files into
+  `build/lean/mingw-doc/`) and tees its full output to `build/lean/build.log`. `make-notices.py`
+  verifies the SHA-256 of all five archives and the three `mingw-doc` files before writing; run
+  `extract-mingw-doc.sh` inside the container if you only need to refresh those docs.
+  `scan-notice-sources.py` derives the compiled file sets from `build/lean/` and writes
+  `tools/lean-ffmpeg/notice-sources.txt`; rerun both after a clean build or source change and check
+  the resulting notice diff.
 - Base image: `debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979`;
   apt is pinned to the matching `snapshot.debian.org` timestamp `20261218T000000Z` (`debian` and
   `debian-security` URLs). `build.sh` prints the compiler, binutils, mingw-w64, nasm and meson
@@ -159,19 +205,14 @@ pwsh tools/lean-ffmpeg/smoke-test.ps1 -Ffmpeg dist/lean/ffmpeg.exe
 - FFmpeg `9.1` tarball, `dav1d` `6c7bee685677fd997a431302be4fea8ea4017606` (1.5.5), `x264`
   `31e19f92f00c7003fa115047ce50978bc98c3a0d`, `nv-codec-headers`
   `88fee5c37318c991a8762d423530f91681e32e3a`, `zlib` `da607da739fa6047df13e66a2af6b8bec7c2a498`
-  (1.3.2); `build.sh` pins and verifies every archive's SHA-256. Component licenses are listed in
-  `tools/lean-ffmpeg/THIRD-PARTY.md`.
+  (1.3.2); `build.sh` and `make-notices.py` pin and verify every archive's SHA-256. Component
+  licenses and the pinned Debian source hashes are listed in `tools/lean-ffmpeg/THIRD-PARTY.md`.
 - `ENABLE_SMALL` controls FFmpeg's `--enable-small` size optimization (default `1`; `ENABLE_SMALL=0`
-  omits it and writes `dist\lean-fast\ffmpeg.exe`). `--enable-small` favors size over speed and may
-  cost decode performance; no speed comparison is recorded here.
+  omits it and writes `dist\lean-fast\ffmpeg.exe`). The shipped release uses the default
+  `ENABLE_SMALL=1` because the smaller binary keeps the MSI and update download small;
+  `--enable-small` favors size over speed and may cost decode performance, and no speed comparison
+  is recorded here.
 - The container mounts only the repository worktree; dependencies are installed inside the container.
-  The Dockerfile and the manual workflow have **not** been run end to end in this trial: the pinned
-  snapshot packages were verified by installing them in a container from the pinned base image and
-  running `build.sh`; the workflow has not run. `workflow_dispatch` workflows only appear once the
-  workflow file is on the default branch.
-- Manual workflow `.github/workflows/lean-ffmpeg.yml` (`workflow_dispatch` only, separate from
-  releases, test job timeout 15 minutes) reruns the same build on Ubuntu, uploads the artifact, and
-  smoke-tests it on Windows.
 - `smoke-test.ps1` generates short H.264 + AAC clips and tests progress, duration probe, x264/AAC
   encode, clean decode with `-xerror`, empty stderr and expected frame counts, a corrupted sample
   that must fail as a decode error after the uncorrupted original decodes cleanly, a Thai filename,
@@ -193,7 +234,6 @@ pwsh tools/lean-ffmpeg/smoke-test.ps1 -Ffmpeg dist/lean/ffmpeg.exe
 
 ### Limitations
 
-- Experimental and unshipped; adoption needs release/packaging and GPL compliance work.
 - Encoders are limited to `libx264`, `h264_nvenc`, `aac` and `mjpeg` (exact allowlist); there is no
   AV1/VP9/HEVC encoder, no other external codec library, no hardware decoding and no network
   protocols (`http`, `rtmp`, `tcp`, `prompeg`, etc.). There is also no bzip2 or LZMA support.
@@ -206,7 +246,9 @@ pwsh tools/lean-ffmpeg/smoke-test.ps1 -Ffmpeg dist/lean/ffmpeg.exe
 - Only Windows x64 is built; the binary is stripped and much smaller than the stock essentials build
   (~19 MiB vs ~105 MiB), but decode speed and compatibility of every format are not exhaustively
   tested here. The GPL v2+ license and component notices are recorded in
-  `tools/lean-ffmpeg/THIRD-PARTY.md`.
+  `tools/lean-ffmpeg/THIRD-PARTY.md`; the installer ships `FFMPEG-COPYING.GPLv2.txt` and
+  `THIRD-PARTY-NOTICES.txt` next to `ffmpeg.exe`, and the release publishes the corresponding-source
+  zip next to the MSI.
 
 ## Troubleshooting
 

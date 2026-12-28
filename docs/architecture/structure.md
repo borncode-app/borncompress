@@ -117,9 +117,10 @@ native/
 | `native/crates/gui/src/main.rs` | WinUI 3 window, states, trim UI, update banner, pickers, drag-drop |
 | `native/crates/gui/build.rs` | Stages runtime, embeds BornCompress icon/version resource |
 | `native/crates/cli/src/main.rs` | `BornCompress-cli.exe` |
-| `native/package.ps1` | Build and stage lean `dist\` (39 files, ~163.6 MB) |
+| `native/package.ps1` | Build and stage `dist\` (39 files; lean FFmpeg payload) |
 | `installer/BornCompress.wxs`, `installer/build-msi.ps1`, `installer/shell/` | Per-machine MSI (WiX 3.11); builds + registers the sparse MSIX context menu package |
-| `.github/workflows/release.yml` | Tag `v*` → tests, dist, MSI, `latest.json`, GitHub Release |
+| `.github/workflows/lean-ffmpeg.yml` | Reusable/manual lean FFmpeg build + source bundle; test job smoke-tests `ffmpeg.exe` |
+| `.github/workflows/release.yml` | Tag `v*` → calls lean FFmpeg workflow, verifies `ffmpeg.exe` SHA-256 + source zip, tests, dist, MSI, `latest.json`, GitHub Release |
 | `shell_extension/` | C++ `IExplorerCommand` DLL + sparse MSIX packaging |
 
 ---

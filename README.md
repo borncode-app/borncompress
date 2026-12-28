@@ -192,6 +192,8 @@ Encoding a 20-second 1080p clip on a Ryzen 5 5600 with a GTX 1650, measured in 1
 ## Build
 
 You need Rust 1.95+, MSVC Build Tools, the Windows SDK, and `ffmpeg.exe` in the repo root.
+See [FFmpeg Integration](docs/integrations/ffmpeg.md) for getting the lean `ffmpeg.exe` (run the
+Lean FFmpeg workflow and download the `lean-ffmpeg` artifact, or build it locally with Docker).
 
 ```powershell
 cargo test --workspace --manifest-path native\Cargo.toml

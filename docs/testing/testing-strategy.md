@@ -139,13 +139,18 @@ Run `dist\BornCompress.exe` after `.\native\package.ps1`:
 
 ## CI
 
-`.github/workflows/release.yml` runs `cargo test --workspace --manifest-path native\Cargo.toml` on
-every `v*` tag before building the MSI. For per-PR CI, add a workflow running the same command on
+`.github/workflows/release.yml` runs on every `v*` tag. Its `lean_ffmpeg` job calls the reusable
+`.github/workflows/lean-ffmpeg.yml` to build the lean GPL v2+ `ffmpeg.exe` and corresponding-source
+bundle; the `release` job verifies the binary SHA-256 and source bundle, then runs
+`cargo test --workspace --manifest-path native\Cargo.toml` before packaging, building the MSI and
+publishing. These workflows have not yet run on GitHub Actions: local container validation exists,
+but no CI pass is claimed. For per-PR CI, add a workflow running the same command on
 `windows-latest` with `dtolnay/rust-toolchain@stable`; GUI/MSI smoke tests need a Windows desktop
 session and stay manual.
 
-`.github/workflows/lean-ffmpeg.yml` is a manual workflow that builds the experimental lean
-`ffmpeg.exe` and runs `tools/lean-ffmpeg/smoke-test.ps1` on `windows-latest`. Its CI smoke step
+`.github/workflows/lean-ffmpeg.yml` is reusable (`workflow_call`, called by release) and manually
+dispatchable (`workflow_dispatch`). It builds the lean `ffmpeg.exe` and corresponding-source zip,
+and runs `tools/lean-ffmpeg/smoke-test.ps1` on `windows-latest`. Its CI smoke step
 passes only `-Ffmpeg`, so 10-bit HEVC, VP9, AV1 (default decoder and `libdav1d`) and MPEG-4/MP3
 sample coverage only runs when stock FFmpeg is available (`-StockFfmpeg`), and the full multi-second
 NVENC encode only runs when an NVIDIA GPU is available (otherwise a recognized missing-driver/GPU
