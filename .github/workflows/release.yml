@@ -85,8 +85,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "${{ github.ref_name }}"
+          $notes = "BornCompress is MIT licensed. BornCompress includes FFmpeg as a separate program under the GNU General Public License, version 2 or later. The GPL license text (FFMPEG-COPYING.GPLv2.txt) and third-party notices (THIRD-PARTY-NOTICES.txt) are installed next to ffmpeg.exe in C:\Program Files\BornCompress."
           gh release view $tag *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create $tag --title "BornCompress $env:VERSION" --generate-notes
+            gh release create $tag --title "BornCompress $env:VERSION" --generate-notes --notes $notes
           }
           gh release upload $tag installer\out\BornCompress-Setup.msi installer\out\latest.json --clobber
