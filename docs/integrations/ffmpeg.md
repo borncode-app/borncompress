@@ -17,8 +17,9 @@ trim still frames (`-frames:v 1`), probes NVENC, remuxes small files, and encode
   lean binary ships from the next release.
 - Shipping (from the next release): the reusable `Lean FFmpeg` workflow builds it; the release workflow
   verifies its SHA-256 and the corresponding-source zip SHA-256, copies it to the repo root, then
-  `native/package.ps1` copies it into `dist\` and the MSI bundles it with
-  `installer\licenses\FFMPEG-COPYING.GPLv2.txt` and `THIRD-PARTY-NOTICES.txt`
+  `native/package.ps1` copies it into `dist\` for the MSI and Store MSIX, which both bundle
+  `installer\licenses\FFMPEG-COPYING.GPLv2.txt` and `THIRD-PARTY-NOTICES.txt` (the Store package also
+  points at the release's `BornCompress-FFmpeg-source.zip`)
 - Discovery: `borncompress_core::find_ffmpeg` in `native/crates/core/src/lib.rs`
 - Commands: `build_ffmpeg_command`, `copy_or_remux`, `run_ffmpeg`, `extract_frame`
 
@@ -255,7 +256,7 @@ pwsh tools/lean-ffmpeg/smoke-test.ps1 -Ffmpeg dist/lean/ffmpeg.exe
 - Only Windows x64 is built; the binary is stripped and much smaller than the stock essentials build
   (~19 MiB vs ~105 MiB), but decode speed and compatibility of every format are not exhaustively
   tested here. The GPL v2+ license and component notices are recorded in
-  `tools/lean-ffmpeg/THIRD-PARTY.md`; from the next release the installer ships
+  `tools/lean-ffmpeg/THIRD-PARTY.md`; from the next release the installer and Store package ship
   `FFMPEG-COPYING.GPLv2.txt` and `THIRD-PARTY-NOTICES.txt` next to `ffmpeg.exe`, and the release
   publishes the corresponding-source zip next to the MSI.
 

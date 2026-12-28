@@ -4,20 +4,74 @@
 
 ---
 
-## Microsoft Store draft
+## Microsoft Store package
 
-Run `pwsh -File installer/build-store.ps1` with the x64 Windows SDK, C++ build
-tools and a redistributable `ffmpeg.exe` in the repository root. The unsigned
-`installer/out/BornCompress-<version>-x64.msix` is for Partner Center product
-`9PMWXT7BL0XF`. The script runs `installer/test-store.ps1` against the archive.
-Store staging is isolated under `native/target/store`; do not run two Store
-builds concurrently. The MSI release workflow is independent.
+Run `pwsh -File installer\build-store.ps1` with the x64 Windows SDK, C++ build
+tools and the verified lean `ffmpeg.exe` in the repository root. It builds the
+GUI with `--features store` into `native\target\store`, compiles the packaged
+COM server with `BORNCOMPRESS_STORE`, writes the unsigned full MSIX to
+`installer\out\BornCompress-<version>-x64.msix` for Partner Center product
+`9PMWXT7BL0XF`, and runs `installer\test-store.ps1` against it. Store staging is
+isolated under `native\target\store`; do not run two Store builds concurrently.
+The same tag's release workflow builds the MSI and this Store MSIX together.
 
-Before certification, verify the matching FFmpeg and dependency source distribution,
-publish the reviewed [privacy policy](../../PRIVACY.md), and test a signed install
-on a clean Windows desktop: launch, right-click a video, trim, encode, cancel,
-uninstall, and check coexistence with MSI. Store builds omit the CLI and skip
-startup network checks. Only the Store handles application updates.
+The Store package keeps the Partner Center identity `BornCode.BornCompress` /
+`CN=369F316D-294F-4334-91DE-2A537C3D1DC1`, workspace version `<version>.0`, a
+full-trust desktop entry and its own COM class `50CDFC35-0245-41B7-9346-AD24B7C6688D`
+(no MSI shell class or `*` menu entry). It ships the lean FFmpeg notices
+`installer\licenses\FFMPEG-COPYING.GPLv2.txt` and
+`installer\licenses\THIRD-PARTY-NOTICES.txt` instead of `GPL-3.0.txt`, plus
+`FFmpeg-notice.txt` pointing to
+`https://github.com/borncode-app/borncompress/releases/tag/v<version>` and
+`.../releases/download/v<version>/BornCompress-FFmpeg-source.zip` (no gyan.dev
+pointer). Store builds omit the CLI and skip startup GitHub update and star
+requests; only the Store handles updates.
+
+`installer\test-store.ps1` checks the Store identity, workspace package version,
+full-trust manifest, Store COM class, absence of installer files and
+`GPL-3.0.txt`, both notices byte-for-byte against `installer\licenses`, the
+release/source pointer for that version, and extracts and runs the packaged
+`ffmpeg.exe` to require GPL v2 or later, FFmpeg 9.1, the pinned lean
+configuration flags (including `--enable-gpl`, `--enable-libx264`,
+`--enable-libdav1d`, `--enable-zlib`, `--enable-ffnvcodec`, `--enable-nvenc`)
+and no `--enable-version3` or `--enable-nonfree`.
+
+Before certification, verify the matching FFmpeg and dependency source
+distribution, publish the reviewed [privacy policy](../../PRIVACY.md), and test
+a signed install on a clean Windows desktop: launch, right-click a video, trim,
+encode, cancel, uninstall, and check coexistence with MSI.
+
+### One-time Microsoft Store setup
+
+Complete these once for the repository (based on Microsoft's guide
+[Publish app updates to Microsoft Store with GitHub Actions](https://learn.microsoft.com/en-us/windows/apps/publish/msstore-dev-cli/github-actions)):
+
+1. Register as a Windows app developer in Partner Center. The product must be
+   live and free; GitHub Actions update operations currently support free
+   products only. `9PMWXT7BL0XF` is live and free.
+2. Link a Microsoft Entra tenant to the Partner Center account (Partner Center
+   **Account settings > Organization profile > Tenants**, or create one there).
+3. Register an application in Microsoft Entra ID (Entra admin center
+   **Identity > Applications > App registrations**). Copy the Directory
+   (tenant) ID and Application (client) ID.
+4. In Partner Center, open **Account settings > User management > Microsoft
+   Entra applications**, add that app registration, and assign the **Manager**
+   role.
+5. In the app registration, open **Certificates & secrets**, create a client
+   secret, and copy its value immediately (it is shown once).
+6. Add these four repository secrets under GitHub **Settings > Secrets and
+   variables > Actions**:
+   - `AZURE_AD_TENANT_ID` — Entra Directory (tenant) ID
+   - `AZURE_AD_APPLICATION_CLIENT_ID` — app registration Application (client) ID
+   - `AZURE_AD_APPLICATION_SECRET` — the client secret value
+   - `SELLER_ID` — Partner Center Seller ID / Publisher ID (numeric; the CLI
+     parses it as an integer)
+7. Record the client secret expiry. Nothing detects expiry automatically: an
+   expired secret makes `msstore reconfigure` fail the Store job. Before it
+   expires, create a new client secret in Entra, update
+   `AZURE_AD_APPLICATION_SECRET` in GitHub, and remove the old secret after a
+   successful release. The workflow never prints these values and passes them
+   only to the version-check and `msstore reconfigure` steps.
 
 ## Prerequisites
 
@@ -26,7 +80,7 @@ startup network checks. Only the Store handles application updates.
 | Rust 1.95+ (`x86_64-pc-windows-msvc`) | Builds `BornCompress.exe`, `BornCompress-cli.exe`, tests, bench |
 | Visual Studio Build Tools (MSVC cl.exe + linker, located via `vswhere`) | Link Rust binaries and compile `CompressVideoExtension.dll` |
 | Windows SDK (`rc.exe`, `MakeAppx.exe`, `SignTool.exe`) | Embed the app icon/version; pack and sign the sparse context-menu package |
-| `ffmpeg.exe` in repo root | Copied to `dist\` and bundled in the MSI (no ffprobe) |
+| `ffmpeg.exe` in repo root | Copied to `dist\` and bundled in the MSI and Store MSIX (no ffprobe) |
 | PowerShell 5.1+ | `native\package.ps1`, `installer\build-msi.ps1`, `shell_extension\build_msix.ps1` |
 | Inno Setup | **No longer used** (replaced by MSI) |
 
@@ -154,17 +208,20 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
 - MSI size is dominated by `ffmpeg.exe`; `ffprobe.exe` (another ~98 MB) and 85 unused locale folders
   were removed from the payload.
 
-## 4. Releasing (auto-update hook)
+## 4. Releasing (GitHub and Microsoft Store)
 
-`.github/workflows/release.yml` runs on tags `v*` with top-level `contents: read` permissions.
-Published `1.5.15` still contains the stock GPL v3 FFmpeg build; the lean pipeline below takes effect
-from the next release.
+`.github/workflows/release.yml` runs on tags `v*` with top-level `contents: read`; each job
+requests only the permissions it needs. One tag releases both the GitHub MSI and the Microsoft Store
+MSIX from the same commit and the same verified lean `ffmpeg.exe`. Published `1.5.15` still contains
+the stock GPL v3 FFmpeg build; the lean pipeline below takes effect from the next release.
 
-1. The small `version` job checks that tag `vX.Y.Z` matches `[workspace.package].version` in
-   `native/Cargo.toml` and exposes the `version` output. Both `lean_ffmpeg` and `release` need it, so
-   a wrong tag fails before any build or publish work.
-2. The `lean_ffmpeg` job calls the reusable `.github/workflows/lean-ffmpeg.yml` through
-   `uses: ./.github/workflows/lean-ffmpeg.yml`. Its `build` job builds the corresponding-source
+1. The small `version` job (`contents: read`) first checks that all four Microsoft Store repository
+   secrets are present and non-blank, listing only missing names and never values. It then checks that
+   tag `vX.Y.Z` matches `[workspace.package].version` in `native/Cargo.toml` and exposes the `version`
+   output. A missing secret or wrong tag fails before any build or publish work. Both `lean_ffmpeg` and
+   `build` need it.
+2. The `lean_ffmpeg` job (`contents: read`) calls the reusable `.github/workflows/lean-ffmpeg.yml`
+   through `uses: ./.github/workflows/lean-ffmpeg.yml`. Its `build` job builds the corresponding-source
    bundle with `make-source-bundle.py`, cross-builds the lean GPL v2+ `ffmpeg.exe` with `build.sh`,
    then runs `scan-notice-sources.py --check` and `make-notices.py` and fails if `installer/licenses`
    differs from the committed notices. The build job exposes both `ffmpeg_sha256` and
@@ -172,40 +229,65 @@ from the next release.
    (`BornCompress-FFmpeg-source.zip`) artifacts with `overwrite: true`; its `test` job smoke-tests
    `ffmpeg.exe` on Windows. Newly added or updated actions are pinned to commit SHAs with version
    comments; `dtolnay/rust-toolchain@stable` is unchanged from before.
-3. The `release` job (`needs: [version, lean_ffmpeg]`, job-level `contents: write`, `id-token: write`,
-   `attestations: write`) downloads artifact `lean-ffmpeg` to `dist/lean` and `lean-ffmpeg-source` to
-   `corresponding-source` (outside `dist`, which `native\package.ps1` recreates).
+3. The `build` job (`needs: [version, lean_ffmpeg]`, `contents: read`, `id-token: write`,
+   `attestations: write`; no contents write) downloads artifact `lean-ffmpeg` to `dist/lean` and
+   `lean-ffmpeg-source` to `corresponding-source` (outside `dist`, which `native\package.ps1` recreates).
 4. Verify steps assert the expected `ffmpeg_sha256` from
    `needs.lean_ffmpeg.outputs.ffmpeg_sha256` and `source_sha256` from
    `needs.lean_ffmpeg.outputs.source_sha256` are 64 lowercase hex characters, compare the SHA-256 of
    the downloaded `dist\lean\ffmpeg.exe` and `corresponding-source\BornCompress-FFmpeg-source.zip`
    case-insensitively, throw on mismatch, and copy `ffmpeg.exe` to the repo root. Then
-   `tools/lean-ffmpeg/verify-source-bundle.ps1 -Path corresponding-source\BornCompress-FFmpeg-source.zip`
+   `tools\lean-ffmpeg\verify-source-bundle.ps1 -Path corresponding-source\BornCompress-FFmpeg-source.zip`
    verifies the exact source-bundle entries and hashes.
 5. The notice/license preflight checks the binary against the bundled notices: `ffmpeg.exe -L` must
    report the GNU General Public License version 2 or later (not version 3), and
    `ffmpeg.exe -hide_banner -version` must report FFmpeg 9.1 with `--enable-gpl`,
    `--enable-libx264`, `--enable-libdav1d`, `--enable-zlib`, `--enable-ffnvcodec` and
    `--enable-nvenc` and without `--enable-version3`; both notice files must exist.
-6. `cargo test --workspace` -> `native\package.ps1` -> `installer\build-msi.ps1 -SkipPackage`.
-   The workflow runner has MSVC and the Windows SDK, so the C++ shell DLL and sparse package are
-   built/signed with a fresh self-signed cert each run (the `.pfx`/`.cer` files are gitignored; see
-   section 3).
+6. `cargo test --workspace` -> `native\package.ps1` -> `installer\build-msi.ps1 -SkipPackage` ->
+   `installer\build-store.ps1`. The runner has MSVC and the Windows SDK, so the C++ shell DLL and
+   sparse package are built/signed with a fresh self-signed cert each run and the separate Store COM
+   DLL and full MSIX are packed from the same commit and verified lean `ffmpeg.exe` (the `.pfx`/`.cer`
+   files are gitignored; see section 3). `installer\test-store.ps1` runs inside `build-store.ps1` and
+   again as an explicit workflow step. Both packages must build and pass their checks before any job
+   publishes anywhere.
 7. Generate `installer\out\latest.json`:
    ```json
    {"version":"1.5.15","tag":"v1.5.15","msi_url":"https://github.com/borncode-app/borncompress/releases/download/v1.5.15/BornCompress-Setup.msi","sha256":"…","size":47800000}
    ```
-8. Attest the MSI with `actions/attest` (pinned to a commit), which records that this workflow built it from
-   the tagged commit. Check with `gh attestation verify <msi> -R borncode-app/borncompress`. 1.5.14 and older
-   have no attestation.
-9. `scripts\publish-release.ps1` publishes the release without ever exposing an incomplete asset list
-   (checked against the `gh` 2.103.2 manual): it refuses a tag that already has a published release,
-   creates an explicit draft if none exists (or resumes a leftover draft), uploads
-   `BornCompress-Setup.msi`, `latest.json` and `corresponding-source\BornCompress-FFmpeg-source.zip`
-   with `gh release upload --clobber`, verifies the draft asset list has exactly the three non-empty
-   files, publishes with `gh release edit --draft=false`, and verifies the published asset list. It keeps
-   the title `BornCompress <version>`, generated release notes, and the MIT/GPL notes text. The extra
-   source asset does not change the updater: it still reads `latest.json` and downloads only the MSI.
+8. Attest the MSI with `actions/attest` (pinned to a commit) in the build job, which records that this
+   workflow built it from the tagged commit. Check with
+   `gh attestation verify <msi> -R borncode-app/borncompress`. 1.5.14 and older have no attestation.
+   The build job uploads `release-msi`, `release-latest-json` and `store-msix` artifacts.
+9. The `store_submit` job (`needs: [version, build]`, `contents: read`; no contents write) downloads
+   `store-msix`, verifies it again with `installer\test-store.ps1`, installs
+   `microsoft/microsoft-store-apppublisher` pinned to commit
+   `cc9910a8d59f2eb55bb83df0a3800cf3b5300e0` (`v1.4`) with CLI `v0.4.5`, and calls
+   `msstore reconfigure` in a step that alone receives the four Store secrets as environment
+   variables. It then runs `scripts\publish-store.ps1` for product `9PMWXT7BL0XF`:
+   - The script calls `msstore apps get 9PMWXT7BL0XF` before publishing. If
+     `PendingApplicationSubmission` exists (for example, the previous version is still in
+     certification), it stops with a clear error and never calls `msstore publish`: CLI `v0.4.5`
+     `publish` would automatically delete an existing pending submission when a last-published
+     submission exists. Never replace or delete a pending submission automatically.
+   - Otherwise it calls `msstore publish <msix> --appId 9PMWXT7BL0XF --uploadTimeout 300`. The CLI
+     polls only commit-processing status (`CommitStarted`) and exits 0 once the submission is
+     committed; it does not wait for certification. The Store submission is committed before the
+     GitHub release job starts. Certification finishes later in Partner Center, so the new version
+     reaches the Store after the GitHub release appears; the workflow does not wait or poll for
+     certification.
+10. The `publish` job (`needs: [version, lean_ffmpeg, build, store_submit]`, `contents: write`)
+    downloads `release-msi`, `release-latest-json` and `lean-ffmpeg-source`, re-verifies the source
+    bundle SHA-256 and entries, and checks the MSI matches `latest.json` (version, SHA-256, size).
+    Then `scripts\publish-release.ps1` publishes the GitHub release without ever exposing an
+    incomplete asset list (checked against the `gh` 2.103.2 manual): it refuses a tag that already has
+    a published release, creates an explicit draft if none exists (or resumes a leftover draft),
+    uploads `BornCompress-Setup.msi`, `latest.json` and
+    `corresponding-source\BornCompress-FFmpeg-source.zip` with `gh release upload --clobber`,
+    verifies the draft asset list has exactly the three non-empty files, publishes with
+    `gh release edit --draft=false`, and verifies the published asset list. It keeps the title
+    `BornCompress <version>`, generated release notes, and the MIT/GPL notes text. The extra source
+    asset does not change the updater: it still reads `latest.json` and downloads only the MSI.
 
 The app reads `https://github.com/borncode-app/borncompress/releases/latest/download/latest.json`
 on launch (falls back to the release API: `latest.json`, then tag + any `.msi` asset), compares versions,
@@ -217,13 +299,40 @@ Release steps for maintainers:
 
 ```powershell
 # 0. once per clone: git config core.hooksPath .githooks
-# 1. git fetch --tags; the new version follows the newest published tag, not the local files
-# 2. bump native/Cargo.toml, shell_extension/AppxManifest.xml, AGENTS.md and CLAUDE.md
-# 3. record the version under Versioning below and in a decisions.md heading ending in (X.Y.Z)
+# 1. configure the four Store secrets once (see One-time Microsoft Store setup)
+# 2. git fetch --tags; the new version follows the newest published tag, not the local files
+# 3. bump native/Cargo.toml, shell_extension/AppxManifest.xml, AGENTS.md and CLAUDE.md
+# 4. record the version under Versioning below and in a decisions.md heading ending in (X.Y.Z)
 git commit -am "chore: release v1.5.15"
 git tag v1.5.15
 git push origin main --tags
 ```
+
+### Store and GitHub failure recovery
+
+- **Store job fails before the submission commits:** nothing was published anywhere. Fix the cause
+  (for example, an expired client secret or validation error) and use **Re-run failed jobs**; the
+  successful `build` work is reused and only the failed `store_submit` and downstream `publish` rerun.
+- **Previous Store version still in certification:** `publish-store.ps1` stops at the pending
+  submission check and the GitHub release job does not run. Wait for Partner Center to finish
+  certification and clear the pending submission, then use **Re-run failed jobs**. Never delete the
+  pending submission.
+- **Store committed but GitHub publishing failed:** `store_submit` already succeeded, so **Re-run
+  failed jobs** reruns only `publish`; it does not submit to the Store again.
+  `scripts\publish-release.ps1` resumes a leftover draft or refuses an already-published tag.
+- **Store committed but the Store job still reported failure:** check Partner Center before retrying.
+  Do not rerun the Store job or delete/replace the pending submission. If Partner Center has the
+  current version pending, rerun only the GitHub `publish` job (`gh run view <run-id> --json jobs
+  --jq '.jobs[] | [.name, .databaseId] | @tsv'`, then `gh run rerun --job <publish-database-id>`),
+  which reuses the saved build artifacts and does not rerun successful upstream jobs. Alternatively
+  download the three assets from the run and run `scripts\publish-release.ps1` locally with
+  `GH_TOKEN`.
+- **Store certification fails after the workflow succeeds:** the GitHub release already exists and is
+  not modified. Fix the issue, bump the patch version, record it, and tag a new version. Never reuse or
+  overwrite a published tag.
+- **Do not use Re-run all jobs:** it reruns the Store submission too. The pending guard stops a
+  duplicate submission, but the intended retry is **Re-run failed jobs** (or the specific GitHub
+  `publish` job above).
 
 ## Lean FFmpeg release and corresponding source
 
@@ -231,13 +340,16 @@ From the next release, the release uses the lean GPL v2+ FFmpeg build from `tool
 of downloading the stock GPL v3 essentials build. Published `1.5.15` still contains the stock GPL v3
 build; it has no lean `ffmpeg.exe` and no corresponding-source zip. The reusable/manual `Lean FFmpeg`
 workflow builds the lean binary and produces `dist/lean/ffmpeg.exe` and
-`dist/BornCompress-FFmpeg-source.zip`; the release downloads both artifacts, checks the binary and
+`dist/BornCompress-FFmpeg-source.zip`; the `build` job downloads both artifacts, checks the binary and
 source-bundle SHA-256 values from the workflow outputs, copies `ffmpeg.exe` to the repo root, and
 verifies the source zip before the preserved notice preflight, `cargo test`, `native\package.ps1`,
-`installer\build-msi.ps1 -SkipPackage`, `latest.json`, `actions/attest` and draft-first release
-publish. The source bundle stays in `corresponding-source\` (not `dist\`) and is uploaded next to the
-MSI and `latest.json`. The existing preflight (`ffmpeg -L` reports GPL version 2 or later;
-`ffmpeg -version` reports FFmpeg 9.1 with the libraries in the notices) passes for the lean binary.
+`installer\build-msi.ps1 -SkipPackage`, `installer\build-store.ps1`, `latest.json` and
+`actions/attest`. The same verified `ffmpeg.exe` goes into the MSI and the Store MSIX; the source
+bundle stays in `corresponding-source\` (not `dist\`) and is uploaded next to the MSI and `latest.json`
+after `store_submit` and `publish` succeed. The existing preflight (`ffmpeg -L` reports GPL version 2 or
+later; `ffmpeg -version` reports FFmpeg 9.1 with the libraries in the notices) passes for the lean
+binary, and `installer\test-store.ps1` repeats the binary check on the Store MSIX's extracted
+`ffmpeg.exe`.
 
 ### Automatic corresponding-source bundle
 
@@ -288,9 +400,10 @@ package source versions differ from the `make-source-bundle.py` pins; keep the c
 ### Urgent releases and recovery
 
 - **Temporary outage (GitHub Actions or network):** re-run the failed jobs of the same workflow run
-  (`gh run rerun <run-id> --failed` or **Re-run failed jobs** in GitHub). The publish script resumes
-  a leftover draft and refuses to touch an already published release; do not delete the tag or create
-  a second release.
+  (`gh run rerun <run-id> --failed` or **Re-run failed jobs** in GitHub). The Store job stays before
+  the GitHub release; the pending-submission guard stops a duplicate Store submission, and the
+  publish script resumes a leftover draft or refuses to touch an already published release. Do not
+  delete the tag or create a second release; see **Store and GitHub failure recovery** above.
 - **Long outage (build container or upstream sources unavailable):** only possible once a lean
   release exists, so not for `1.5.15`. Reuse `ffmpeg.exe` and `BornCompress-FFmpeg-source.zip` from
   the last good lean release with pinned SHA-256 hashes:
@@ -301,9 +414,12 @@ package source versions differ from the `make-source-bundle.py` pins; keep the c
   2. For that release only, make a small documented patch to `.github/workflows/release.yml`:
      replace the `lean_ffmpeg` reusable-workflow job with a one-off job that downloads the pinned
      MSI and source zip from the last good release tag, verifies the recorded hashes, extracts
-     `ffmpeg.exe`, and exposes the same `ffmpeg_sha256`/`source_sha256` outputs to the existing
-     `release` job. Commit the patch with the release version, and revert it after upstream recovers.
-     Do not add inputs, toggles or a configuration system for this path.
+     `ffmpeg.exe`, exposes the same `ffmpeg_sha256`/`source_sha256` outputs to `build`, and uploads
+     the two files as artifacts named `lean-ffmpeg` and `lean-ffmpeg-source` (with `overwrite: true`)
+     so the existing `build` job downloads them unchanged. Both the MSI and Store MSIX are built from
+     that pinned `ffmpeg.exe`, then `store_submit` and `publish` run normally. Commit the patch with
+     the release version, and revert it after upstream recovers. Do not add inputs, toggles or a
+     configuration system for this path.
 - **Broken workflow:** fix the workflow in a commit, bump the patch version (for example `1.5.15`
   to `1.5.16`) with the normal version files, `Versioning` and `decisions.md` updates, then tag and
   push the new version. Never reuse or overwrite a failed tag or published release; the publish
@@ -319,10 +435,12 @@ build run `python tools/lean-ffmpeg/scan-notice-sources.py` and `python tools/le
 (see `docs/integrations/ffmpeg.md`). The Dockerfile apt step retries up to five times.
 
 Not yet exercised on GitHub Actions: the first real run of the reusable workflow
-(`workflow_call`/build/test), the version job, the clean-build notice diff check, artifact transfer
-between `lean_ffmpeg` and `release`, both SHA-256 outputs, the `actions/attest` step and the
-draft-first release publish still need to happen on a real tag; local container validation is not a
-CI run.
+(`workflow_call`/build/test), the version/secret gate, the clean-build notice diff check, artifact
+transfer between `lean_ffmpeg`, `build`, `store_submit` and `publish`, both SHA-256 outputs, the MSI
+and Store MSIX checks, the `actions/attest` step, `msstore reconfigure`/`publish`, the pending
+submission guard and the draft-first release publish still need to happen on a real tag; local
+container/build/script validation is not a CI run and no real Store submission has been made from
+this workflow.
 
 ## 5. Windows 11 modern context menu (MSIX)
 
@@ -353,16 +471,18 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 ## Release Checklist
 
 - [ ] **Lean FFmpeg and source:** the `Lean FFmpeg` workflow builds the lean GPL v2+ `ffmpeg.exe`, the clean-build notice check keeps `installer/licenses` unchanged, both SHA-256 outputs are verified in release, the release preflight passes (`-L` reports GPL version 2 or later; `-version` reports FFmpeg 9.1 with the configuration flags in the notices), and `verify-source-bundle.ps1` accepts `BornCompress-FFmpeg-source.zip`; the draft-first release publishes the source zip next to the MSI (first real GitHub Actions run of `workflow_call`/build/test/artifact transfer/attest/publish still required)
-- [ ] `cargo test --workspace --manifest-path native\Cargo.toml` passes
+- [ ] `cargo test --workspace --manifest-path native\Cargo.toml` passes; `cargo test --workspace --features store` (or `-p borncompress-gui --features store`) also passes
 - [ ] `cargo clippy --workspace --all-targets --manifest-path native\Cargo.toml` is clean
 - [ ] `.\native\package.ps1` succeeds (expect 39 files)
 - [ ] `.\installer\build-msi.ps1` succeeds (49 files installed); elevated install/uninstall is clean; click through install, maintenance and uninstall
+- [ ] `.\installer\build-store.ps1` succeeds and `.\installer\test-store.ps1 installer\out\BornCompress-<version>-x64.msix` passes with the lean `ffmpeg.exe`; package version, both notices, release/source pointer and GPL v2+ binary check pass
 - [ ] Smoke test `dist\BornCompress.exe` (empty, pick/drop, trim + apply + compress to ~19MB, Save to remembered across restart, copy path, Done `Show in folder` selects the output in its real folder even when the path has spaces, cancel, close mid-encode, long warning, error details, light/dark, update banner with local feed)
 - [ ] Smoke test `dist\BornCompress-cli.exe` (copy path, encode, `--yes`, `--version`, error codes)
 - [ ] `cargo run --release --manifest-path native\Cargo.toml -p borncompress-bench --bin encode-bench` if encoding changed
 - [ ] MSIX version bumped with the app; elevated install trusts the cert, registers the sparse package, the Windows 11 right-click menu shows **Compress to ~19MB**, and clicking it opens Trim with the BornCompress icon in the taskbar (no gray placeholder)
+- [ ] Store secrets configured once (see **One-time Microsoft Store setup**) and client secret expiry recorded
 - [ ] README/DESIGN screenshots refreshed if the UI changed
-- [ ] Tag `vX.Y.Z` equal to `Cargo.toml` version; release workflow publishes MSI + latest.json + `BornCompress-FFmpeg-source.zip`
+- [ ] Tag `vX.Y.Z` equal to `Cargo.toml` version; release workflow builds MSI + Store MSIX, submits to the Store first and publishes MSI + latest.json + `BornCompress-FFmpeg-source.zip` to GitHub
 - [ ] Scan the MSI downloaded from the GitHub Release (not a local build) on virustotal.com; add the real result, link and screenshot to the release notes, including any detections. README holds only the steps, no per-version results
 
 ## Release hooks

@@ -225,8 +225,9 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
    [release notes](docs/build/build-and-release.md#versioning) and `decisions.md`.
 3. Push a matching tag, such as `v1.5.15`.
 
-The [release workflow](.github/workflows/release.yml) tests, builds and publishes the installer with
-the `latest.json` file that the app's update check reads.
+The [release workflow](.github/workflows/release.yml) tests and builds both the GitHub installer and
+the Microsoft Store package from the same commit and FFmpeg binary, submits to the Store first, then
+publishes the installer with the `latest.json` file that the app's update check reads.
 
 More detail is in the [documentation](docs/_index.md) and the [design guide](DESIGN.md).
 

@@ -139,16 +139,22 @@ Run `dist\BornCompress.exe` after `.\native\package.ps1`:
 
 ## CI
 
-`.github/workflows/release.yml` runs on every `v*` tag. A small `version` job checks the tag against
-`native/Cargo.toml` first; both `lean_ffmpeg` and `release` need it. The `lean_ffmpeg` job calls the
+`.github/workflows/release.yml` runs on every `v*` tag. A small `version` job checks the four
+Microsoft Store secrets are present (without printing values) and checks the tag against
+`native/Cargo.toml` first; `lean_ffmpeg` and `build` need it. The `lean_ffmpeg` job calls the
 reusable `.github/workflows/lean-ffmpeg.yml` to build the lean GPL v2+ `ffmpeg.exe` and
-corresponding-source bundle; the `release` job verifies both SHA-256 outputs and the source bundle,
-then runs `cargo test --workspace --manifest-path native\Cargo.toml` before packaging, building the
-MSI, generating `latest.json`, attesting, and publishing through the draft-first
-`scripts\publish-release.ps1` (which refuses published tags and verifies all three assets before
-and after publishing). These workflows have not yet run on GitHub Actions: local container validation
-exists, but no CI pass is claimed. Published `1.5.15` still contains the stock GPL v3 build; the lean
-release applies from the next release. For per-PR CI, add a workflow running the same command on
+corresponding-source bundle; the `build` job verifies both SHA-256 outputs and the source bundle,
+runs `cargo test --workspace --manifest-path native\Cargo.toml`, stages the app, builds the MSI and
+the Store MSIX (`installer\build-store.ps1` + `test-store.ps1`), generates `latest.json`, attests the
+MSI and uploads the build artifacts. `store_submit` installs the pinned Microsoft Store CLI action,
+configures credentials, runs `scripts\publish-store.ps1` (which refuses any pending Store submission
+instead of letting `msstore publish` replace it) and submits before GitHub. `publish` re-verifies the
+source bundle and MSI/latest.json consistency, then runs draft-first `scripts\publish-release.ps1`
+(which refuses published tags and verifies all three assets before and after publishing). Store
+certification continues after the workflow succeeds. These workflows have not yet run on GitHub
+Actions: local script/package validation exists, but no CI pass or real Store submission from the
+workflow is claimed. Published `1.5.15` still contains the stock GPL v3 build; the lean release
+applies from the next release. For per-PR CI, add a workflow running the same commands on
 `windows-latest` with `dtolnay/rust-toolchain@stable`; GUI/MSI smoke tests need a Windows desktop
 session and stay manual.
 

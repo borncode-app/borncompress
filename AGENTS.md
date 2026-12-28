@@ -49,7 +49,7 @@
 ```text
 borncompress/
 ├── .claude/rules/               # Stable rules (coding style, English UI, no botsplaining)
-├── .github/workflows/release.yml # Tag v* -> leans on lean FFmpeg, verifies artifacts, tests, package, MSI, latest.json, source zip, GitHub Release
+├── .github/workflows/release.yml # Tag v* -> secret/version gate, lean FFmpeg, tests, MSI + Store MSIX, Store submit, GitHub Release
 ├── .github/workflows/lean-ffmpeg.yml # Reusable/manual lean FFmpeg build, source bundle + smoke test
 ├── tools/lean-ffmpeg/           # Lean MinGW ffmpeg.exe build, notices/scan, source bundle + smoke test
 ├── docs/
@@ -79,6 +79,8 @@ borncompress/
 ├── installer/
 │   ├── BornCompress.wxs         # Per-machine WiX MSI source
 │   ├── build-msi.ps1            # Downloads WiX 3.11, validates shell stage, builds MSI
+│   ├── build-store.ps1          # Unsigned full Store MSIX with lean notices + source pointer
+│   ├── test-store.ps1           # Validates Store package, notices and packaged lean ffmpeg.exe
 │   ├── Ui.wxs                   # Installer pages
 │   ├── make-art.ps1             # Renders assets/hero.bmp from the logo
 │   ├── licenses/                # FFmpeg GPL text and third-party notices for ffmpeg.exe
@@ -87,6 +89,7 @@ borncompress/
 ├── shell_extension/             # Windows COM shell extension (C++) + MSIX script
 ├── .githooks/                   # pre-commit / pre-push release checks (core.hooksPath)
 ├── scripts/check-release.ps1    # Version, release-note and outdated-checkout checks
+├── scripts/publish-store.ps1    # Refuses pending Store submissions; submits MSIX (no cert wait)
 ├── scripts/publish-release.ps1  # Draft-first GitHub Release publish + asset verification
 ├── assets/brand/                # borncompress logo, icon, banner (replaces old brand)
 ├── dist/                        # Staged runnable app (gitignored)
@@ -101,8 +104,8 @@ borncompress/
 
 ## Quick Commands
 
-Store draft: `pwsh -File installer/build-store.ps1` creates an unsigned full
-MSIX for Partner Center. See [[docs/build/build-and-release]] for release checks.
+Store package: `pwsh -File installer\build-store.ps1` builds and verifies the unsigned full MSIX
+for Partner Center. See [[docs/build/build-and-release]] for setup, release checks and recovery.
 
 ```powershell
 .\native\package.ps1                                  # build workspace + stage dist/
@@ -122,7 +125,7 @@ cargo run --release --manifest-path native\Cargo.toml -p borncompress-bench --bi
 3. **Core owns the rules** - bitrate, trim args, command building, copy threshold, long-video threshold, progress/duration parsing, frame extraction, update logic and cleanup live in `crates/core`; GUI and CLI call them.
 4. **Output never exceeds 19 MB** - Discord's free limit is 20 MB (raised from 10 MB in August 2026). Encode through `EncodeJob::run`, which re-encodes anything over `MAX_OUTPUT_BYTES`; keep the constants in `crates/core`, see [[docs/reference/constants]].
 5. **windows-reactor is pinned** - `=0.101.0` is a preview API with no MediaPlayerElement; trim plays video through `MediaPlayer` frame-server mode into a `SwapChainPanel` (`gui/src/player.rs`), with FFmpeg stills as fallback. Keep UI code thin; blocking work stays on worker threads and returns through `ComponentCompletion`; UI updates only on the UI thread.
-6. **Version + release stay in sync** - `native/Cargo.toml` is the single version source (`1.5.15`); tags are `vX.Y.Z` and must match it; the release workflow uploads `BornCompress-Setup.msi` + `latest.json` + `BornCompress-FFmpeg-source.zip` for the in-app updater and corresponding-source compliance.
+6. **Version + release stay in sync** - `native/Cargo.toml` is the single version source (`1.5.15`); tags are `vX.Y.Z` and must match it; one tag builds and releases both the GitHub installer (`BornCompress-Setup.msi` + `latest.json` + `BornCompress-FFmpeg-source.zip`) and the Microsoft Store MSIX from the same verified lean `ffmpeg.exe`.
 7. **Check the published version first** - run `git fetch --tags` and `git status` before changing code; this checkout can be behind releases made elsewhere. The next version follows the newest tag on GitHub. Record every release under Versioning in [[docs/build/build-and-release]] and in `decisions.md` with the version in the heading. `.githooks` enforces this; enable it once per clone with `git config core.hooksPath .githooks`.
 8. **Lean FFmpeg, notices and source bundle** - from the next release, releases ship the lean GPL v2+ `ffmpeg.exe` built by the reusable/manual `lean-ffmpeg.yml` workflow; published `1.5.15` still contains the stock GPL v3 build. The release verifies the binary and source-bundle SHA-256 outputs, and the lean build fails if clean-build notices differ from `installer/licenses`. `make-notices.py` verifies all pinned archives and `build/lean/mingw-doc/` SHA-256s before writing; `scan-notice-sources.py` derives `notice-sources.txt`; `make-source-bundle.py` pins Debian snapshot sources and `.dsc` checksums; `build.sh` checks installed GCC/gcc-mingw-w64/mingw-w64 package versions against those pins. Regenerate both notices and manifest after a clean build, and keep the source bundle outside `dist/` (package.ps1 wipes `dist/`). See [[docs/integrations/ffmpeg]] and `tools/lean-ffmpeg/THIRD-PARTY.md`.
 
@@ -183,8 +186,11 @@ When creating or significantly modifying a feature:
 
 - **English-only UI, no botsplaining** - see [[docs/reference/ui-strings]] and `DESIGN.md`
 - **FFmpeg required but not in repo** - single `ffmpeg.exe` (stock GPL v3 in published `1.5.15`; lean GPL v2+ from the next release); see [[docs/integrations/ffmpeg]]
-- **From the next release, lean FFmpeg is the shipped GPL v2+ binary** - `tools/lean-ffmpeg/` builds it into `dist\lean\ffmpeg.exe` via the reusable/manual `.github/workflows/lean-ffmpeg.yml`; release downloads and SHA-256-verifies it and the source zip, copies `ffmpeg.exe` to repo root for `package.ps1`/MSI, and uploads the corresponding-source zip. GitHub Actions workflow has not yet run on GitHub; local container validation exists; see [[docs/integrations/ffmpeg]]
+- **From the next release, lean FFmpeg is the shipped GPL v2+ binary** - `tools/lean-ffmpeg/` builds it into `dist\lean\ffmpeg.exe` via the reusable/manual `.github/workflows/lean-ffmpeg.yml`; release downloads and SHA-256-verifies it and the source zip, copies `ffmpeg.exe` to repo root for `package.ps1`/MSI and the Store MSIX, and uploads the corresponding-source zip. GitHub Actions workflow has not yet run on GitHub; local container validation exists; see [[docs/integrations/ffmpeg]]
 - **Release publish is draft-first** - `scripts/publish-release.ps1` refuses an already published tag, creates/resumes a draft, uploads and verifies the three assets, then publishes; urgent-release recovery is in [[docs/build/build-and-release]]
+- **Store release ordering and setup** - the `version` job fails early if `AZURE_AD_TENANT_ID`, `AZURE_AD_APPLICATION_CLIENT_ID`, `AZURE_AD_APPLICATION_SECRET` or `SELLER_ID` is missing, never prints them, and passes them only to the steps that need them. The build job builds MSI + Store MSIX from the same verified lean `ffmpeg.exe`; `store_submit` runs before the GitHub `publish` job. One-time Entra/Partner Center setup (tenant linked to Partner Center, app registration with Manager role, four secrets, secret expiry) and recovery are in [[docs/build/build-and-release]]
+- **Never replace a pending Store submission** - `scripts/publish-store.ps1` checks `msstore apps get 9PMWXT7BL0XF` and stops if `PendingApplicationSubmission` exists, because CLI `v0.4.5` `msstore publish` would delete a pending submission when a last-published submission exists. `msstore publish` waits only for commit processing, not certification; certification finishes later in Partner Center and the workflow does not poll. Re-run failed jobs resumes the GitHub half without resubmitting to the Store
+- **Store package uses lean FFmpeg notices** - `installer/build-store.ps1` / `test-store.ps1` ship and verify `installer/licenses/FFMPEG-COPYING.GPLv2.txt` and `THIRD-PARTY-NOTICES.txt`, point `FFmpeg-notice.txt` at the version's GitHub release `BornCompress-FFmpeg-source.zip`, and check the packaged `ffmpeg.exe` is the lean GPL v2+ build; no `GPL-3.0.txt` or gyan.dev text. Store keeps its Partner Center identity, separate COM class and skipped startup network checks
 - **Notices are generated and hash-checked** - `make-notices.py` verifies all five archive SHA-256s and the three `build/lean/mingw-doc/` files before writing; `build.sh` calls `extract-mingw-doc.sh` and tees `build/lean/build.log`; regenerate with `scan-notice-sources.py` then `make-notices.py`; `THIRD-PARTY.md` records the widened regex, attribution rescan and counts
 - **Corresponding source bundle** - `make-source-bundle.py` creates deterministic `dist\BornCompress-FFmpeg-source.zip` from pinned upstream + Debian snapshot archives (verifies `.dsc` hashes); `verify-source-bundle.ps1` checks it in release; it stays in `corresponding-source\` (not `dist\`) and uploads next to the MSI; updater still reads only `latest.json` + MSI
 - **Installer `-ShellStageDir`** - validates three shell artifacts and MSIX `AppxManifest.xml` `<Identity Version>` (`$Version.0` for X.Y.Z) before clearing `installer\out`; helper scripts always come from `installer\shell\`
