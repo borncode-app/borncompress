@@ -15,7 +15,7 @@ $graphics.PixelOffsetMode = "HighQuality"
 
 $hero = [System.Drawing.Rectangle]::new(0, 0, $width, $height)
 $gradient = [System.Drawing.Drawing2D.LinearGradientBrush]::new(
-    $hero, [System.Drawing.Color]::FromArgb(24, 34, 50), [System.Drawing.Color]::FromArgb(36, 82, 129), 25.0)
+    $hero, [System.Drawing.Color]::FromArgb(5, 19, 46), [System.Drawing.Color]::FromArgb(16, 31, 66), 25.0)
 $graphics.FillRectangle($gradient, $hero)
 
 $logoHeight = [int]($logoWidth * $logo.Height / $logo.Width)

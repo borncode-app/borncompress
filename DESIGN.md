@@ -10,12 +10,43 @@ Source of truth in code:
 | --- | --- |
 | Design tokens | WinUI theme resources via `ThemeBrush`, `FontWeight`; brand colour lives in brand art |
 | Shared row/feedback helpers | `native/crates/gui/src/main.rs` (`file_row`, `error_view`, `update_banner`) |
-| App icon / window icon | `assets/brand/borncompress.ico` (embedded by `native/crates/gui/build.rs`); no margin, and the mark is taller at 16-32 px so it matches other menu icons |
+| App icon / window icon | `assets/brand/borncompress.ico` (embedded by `native/crates/gui/build.rs`); no margin, and the mark fills the icon at 16-32 px so it matches other menu icons |
 | Main window | `native/crates/gui/src/main.rs` (`CompressApp`) |
 | Trim screen | `native/crates/gui/src/trim.rs` (`TrimState::view`), playback in `player.rs` |
 | Confirmation dialog | `ContentDialog` in `CompressApp::view` |
 | Installer screens | `installer/Ui.wxs`; artwork `installer/assets/hero.bmp`, made by `installer/make-art.ps1` |
 | Context menu | `shell_extension/CompressVideoExtension.cpp`, `AppxManifest.xml` |
+
+---
+
+## Brand
+
+BornCompress uses the approved **BornCode A1 / BornCode** mark. The published master
+[borncode-mark-color.svg](https://borncode.app/assets/brand/borncode-mark-color.svg) is the single source:
+three separate stacked polygons on a transparent `0 0 16 16` viewBox, with no blur, drop shadow or glass
+gloss. Each layer has a diagonal top-left to bottom-right gradient (`userSpaceOnUse` over the layer) and a
+0.5-unit round-joined edge:
+
+| Layer | Polygon points | Gradient | Edge |
+| --- | --- | --- | --- |
+| Apex | `7.9,1.2 11.2,7.1 5.25,5.9` | `#97C4EA` → `#62A5DF` | `#F5F8FC` |
+| Middle | `4.8,6.7 11.85,8.05 13.1,10.3 3.15,9.55` | `#8BB0DF` → `#4F87CE` | `#D9E2EE` |
+| Base | `2.55,10.45 13.65,11.3 15.4,14.1 0.55,14.1` | `#7788C2` → `#314BA3` | `#A9C7EC` |
+
+Every SVG in `assets/brand/` embeds those official polygons and gradients exactly as published, scaled
+only with a `transform`, and keeps the published 0.5 stroke width.
+
+**App-side optical-size rule:** raster output at 48 px and up thins the edge to 0.25 units so the mark
+keeps a fine rim at large sizes (icon, logo, light and banner PNGs, `.ico` 48/64/256 px,
+`Square150x150Logo.png`, and `hero.bmp` through the logo PNG). Raster sizes below 48 px (`.ico` 16-40 px
+and `Square44x44Logo.png`) keep the published 0.5 stroke.
+
+`assets/brand/` holds the icon, light and dark logos, banner and `borncompress.ico` (16, 20, 24, 32, 40,
+48, 64 and 256 px, no empty margin; at 16-32 px the mark fills about 90% of the height).
+
+The company-wide BornCode design system is the single source of truth: <https://borncode.app/DESIGN.md>.
+Brand artwork backgrounds use its dark tokens: surface `#05132E`, band `#101F42`, text `#FFFFFF`,
+muted `#D9E2EE`, line `#FFFFFF33`, link `#97C4EA`, focus `#A9C7EC`.
 
 ---
 
@@ -51,7 +82,7 @@ Rules that keep it out of the "generated template" look:
 | Progress | WinUI `ProgressBar` default accent, determinate or indeterminate |
 | Trim bar | `CardBackground` + `CardStroke`, 8 px radius; track is `PrimaryText` at 12% |
 | Trim selection | `Accent` fill at 30%, 2 px `Accent` top/bottom edges, Accent handles; playhead `PrimaryText` |
-| Brand colours (`#182232` / `#245281` / light-blue mark) | Brand assets, installer BMPs and window/installer icons only; never hardcoded in app controls |
+| Brand colours (BornCode A1 mark; dark surface `#05132E` / band `#101F42`) | Brand assets, installer BMPs and window/installer icons only; never hardcoded in app controls |
 
 `BORNCOMPRESS_THEME=light|dark` is a hidden QA override for screenshots; normal runs use
 `WindowTheme::System`. Legacy `BORNCODE_THEME` still works.
@@ -120,7 +151,7 @@ The BornCompress wordmark stays inside the brand PNG/SVG assets.
 
 ### Installer
 
-Every page is the navy hero with the logo (`#182232` to `#245281`), one title, at most one short line,
+Every page is the dark hero with the logo (`#05132E` to `#101F42`), one title, at most one short line,
 and its buttons at the bottom right. There is no license, folder or feature page. The hero ends where
 the text begins, so text never sits on artwork.
 

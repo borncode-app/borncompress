@@ -8,13 +8,22 @@
 
 A native app for Windows 10 and 11, built with Rust and WinUI 3.
 
-[Download](https://github.com/borncode-app/borncompress/releases/latest/download/BornCompress-Setup.msi) · [Install](#install) · [Use](#use) · [Command line](#command-line) · [Build](#build)
+[Get it from Microsoft Store](https://apps.microsoft.com/detail/9PMWXT7BL0XF) · [Install](#install) · [Use](#use) · [Command line](#command-line) · [Build](#build)
+
+<sub>or [download the .msi installer](https://github.com/borncode-app/borncompress/releases/latest/download/BornCompress-Setup.msi)</sub>
 
 <img src="docs/demo/app-trim.png" width="760" alt="Trimming a two-minute video down to ten seconds">
 
 </div>
 
 ## Install
+
+BornCompress is free on the Microsoft Store for Windows 10 and Windows 11. It installs and
+updates through the Store and adds **Compress to ~19MB** to the right-click menu for videos.
+
+Get it from the [Microsoft Store](https://apps.microsoft.com/detail/9PMWXT7BL0XF).
+
+### Installer from GitHub
 
 Works on Windows 10 and Windows 11. Windows 10 needs version 1.5.13 or newer.
 
@@ -144,8 +153,7 @@ Trimming solves the first two.
 
 ### Updates
 
-The app checks GitHub for a new version, and at times borncode.app or GitHub for the star count, when it opens and only then.
-A new version also shows on the Trim screen.
+The installer from GitHub checks GitHub for a new version, and at times borncode.app or GitHub for the star count, when it opens and only then. The Microsoft Store version updates through the Store and does not check GitHub when it opens. A new version also shows on the Trim screen. See the [privacy policy](https://borncode.app/borncompress-privacy).
 
 | Update available | Downloading | Updated |
 | :---: | :---: | :---: |
