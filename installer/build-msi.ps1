@@ -2,6 +2,7 @@
 param(
     [string]$Version = "",
     [string]$DistDir = "",
+    [string]$ShellStageDir = "",
     [switch]$SkipPackage
 )
 
@@ -45,18 +46,37 @@ if (Test-Path $outDir) { Remove-Item $outDir -Recurse -Force }
 New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 
 # Build the signed sparse shell package and stage it with its per-user registration helper.
-Write-Host "Building context menu package ..."
-& (Join-Path $repoRoot "shell_extension\build_msix.ps1") -Version $Version
+# -ShellStageDir reuses an already built and signed shell stage (for local verification builds).
 $shellStage = Join-Path $outDir "shell"
 New-Item -ItemType Directory -Path $shellStage -Force | Out-Null
-Copy-Item (Join-Path $repoRoot "shell_extension\CompressVideoExtension.dll") (Join-Path $shellStage "CompressVideoExtension.dll") -Force
-Copy-Item (Join-Path $repoRoot "shell_extension\CompressVideoExtension.msix") (Join-Path $shellStage "BornCompressShell.msix") -Force
-Copy-Item (Join-Path $repoRoot "shell_extension\DiscordVideoCompressor.cer") (Join-Path $shellStage "BornCompressShell.cer") -Force
-Copy-Item (Join-Path $installerDir "shell\register-shell.ps1") $shellStage -Force
-Copy-Item (Join-Path $installerDir "shell\unregister-shell.ps1") $shellStage -Force
-Copy-Item (Join-Path $installerDir "shell\trust-shell.ps1") $shellStage -Force
-Copy-Item (Join-Path $installerDir "shell\untrust-shell.ps1") $shellStage -Force
-Copy-Item (Join-Path $installerDir "shell\remove-per-user.ps1") $shellStage -Force
+if ($ShellStageDir) {
+    $prebuiltShell = (Resolve-Path -LiteralPath $ShellStageDir).Path
+    Write-Host "Using prebuilt context menu package from $prebuiltShell ..."
+    foreach ($name in @("CompressVideoExtension.dll", "BornCompressShell.msix", "BornCompressShell.cer", "register-shell.ps1", "unregister-shell.ps1", "trust-shell.ps1", "untrust-shell.ps1", "remove-per-user.ps1")) {
+        $source = Join-Path $prebuiltShell $name
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing prebuilt shell file: $source" }
+        Copy-Item -LiteralPath $source -Destination (Join-Path $shellStage $name) -Force
+    }
+} else {
+    Write-Host "Building context menu package ..."
+    & (Join-Path $repoRoot "shell_extension\build_msix.ps1") -Version $Version
+    Copy-Item (Join-Path $repoRoot "shell_extension\CompressVideoExtension.dll") (Join-Path $shellStage "CompressVideoExtension.dll") -Force
+    Copy-Item (Join-Path $repoRoot "shell_extension\CompressVideoExtension.msix") (Join-Path $shellStage "BornCompressShell.msix") -Force
+    Copy-Item (Join-Path $repoRoot "shell_extension\DiscordVideoCompressor.cer") (Join-Path $shellStage "BornCompressShell.cer") -Force
+    Copy-Item (Join-Path $installerDir "shell\register-shell.ps1") $shellStage -Force
+    Copy-Item (Join-Path $installerDir "shell\unregister-shell.ps1") $shellStage -Force
+    Copy-Item (Join-Path $installerDir "shell\trust-shell.ps1") $shellStage -Force
+    Copy-Item (Join-Path $installerDir "shell\untrust-shell.ps1") $shellStage -Force
+    Copy-Item (Join-Path $installerDir "shell\remove-per-user.ps1") $shellStage -Force
+}
+
+# Stage the FFmpeg GPL text and third-party notices next to ffmpeg.exe.
+$licenseDir = Join-Path $installerDir "licenses"
+foreach ($name in @("FFMPEG-COPYING.GPLv2.txt", "THIRD-PARTY-NOTICES.txt")) {
+    $source = Join-Path $licenseDir $name
+    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing license file: $source" }
+    Copy-Item -LiteralPath $source -Destination (Join-Path $DistDir $name) -Force
+}
 
 $candle = Join-Path $toolsDir "candle.exe"
 $light = Join-Path $toolsDir "light.exe"

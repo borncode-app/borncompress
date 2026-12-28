@@ -27,5 +27,5 @@ License: GPL version 2 or later
 
 The lean `ffmpeg.exe` therefore is a GPL version 2 or later binary (FFmpeg with `--enable-gpl` plus
 the GPL v2 x264 library). Its `ffmpeg -L` output prints the GNU General Public License version 2
-or later notice. `COPYING.GPLv2` from the FFmpeg 9.1 source archive is the GPL v2 license text
-distributed with the MSI.
+or later notice. The installer copies `COPYING.GPLv2` from the FFmpeg 9.1 source archive verbatim as
+`FFMPEG-COPYING.GPLv2.txt` and the component notices as `THIRD-PARTY-NOTICES.txt` next to `ffmpeg.exe`.
