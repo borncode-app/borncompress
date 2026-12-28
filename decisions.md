@@ -5,6 +5,12 @@
 
 ---
 
+## 2026-12-28: Attest the installer and fetch FFmpeg from GitHub
+
+- **Decision**: The release workflow signs a build provenance attestation for the MSI with `actions/attest` before publishing. It downloads FFmpeg from the `GyanD/codexffmpeg` GitHub release instead of gyan.dev.
+- **Why**: A virus scan doesn't show where a file came from; the attestation ties the MSI to this repository and commit. The first 1.5.14 build failed because gyan.dev answered 503.
+- **Impact**: Applies to versions after 1.5.14. The FFmpeg archive and its SHA-256 are the same. An attestation is not a Windows code signature, so SmartScreen is unaffected.
+
 ## 2026-12-28: Number repeated outputs (1.5.14)
 
 - **Decision**: In the GUI an automatic output name that is taken becomes `{stem}_compressed_19mb_2.mp4`, then `_3`. The name is checked again when compression starts. A name picked in the Save dialog is used as is, because Windows already asked about replacing it.

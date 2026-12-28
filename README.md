@@ -43,6 +43,13 @@ right-click menu for video files.
    The hash must match the SHA-256 on the VirusTotal page and the one next to the file on the release page.
    If a single byte of the file changes, the hash changes too.
 
+Versions after 1.5.14 also carry a signed record that GitHub built the installer from this repository's code.
+Check it with the [GitHub CLI](https://cli.github.com):
+
+```powershell
+gh attestation verify "$HOME\Downloads\BornCompress-Setup.msi" -R borncode-app/borncompress
+```
+
 Version 1.5.14, scanned on December 28, 2026: 0 of 62 security vendors flagged the installer.
 [See the live result](https://www.virustotal.com/gui/file/e0cba8f8e46f9d93e0c89d89c660672df594c8c98b72507739d7ba3ade28f5ce).
 

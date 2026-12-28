@@ -7,6 +7,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   release:
@@ -33,7 +35,7 @@ jobs:
         shell: pwsh
         run: |
           # Pinned to FFmpeg 9.1; test the real bundled binary before bumping.
-          $url = "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip"
+          $url = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip"
           Invoke-WebRequest -Uri $url -OutFile ffmpeg.zip
           $sha = (Get-FileHash ffmpeg.zip -Algorithm SHA256).Hash
           if ($sha -ne "B9BBBB3ACECE000CBEEC994F856649354E52C773807841E78908374B24D658FD") {
@@ -71,6 +73,11 @@ jobs:
             size = $size
           } | ConvertTo-Json -Compress
           Set-Content -Path installer\out\latest.json -Value $manifest -Encoding utf8NoBOM
+
+      - name: Attest the installer
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: installer/out/BornCompress-Setup.msi
 
       - name: Publish GitHub Release
         shell: pwsh

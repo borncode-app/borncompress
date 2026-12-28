@@ -130,8 +130,8 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
 
 1. Verify the tag `vX.Y.Z` matches `[workspace.package].version` in `native/Cargo.toml`.
 2. Download pinned FFmpeg 9.1 essentials (`ffmpeg-9.1-essentials_build.zip`, SHA-256
-   `B9BBBB3ACECE000CBEEC994F856649354E52C773807841E78908374B24D658FD`) and copy `ffmpeg.exe` to
-   the repo root.
+   `B9BBBB3ACECE000CBEEC994F856649354E52C773807841E78908374B24D658FD`) from the
+   `GyanD/codexffmpeg` GitHub release and copy `ffmpeg.exe` to the repo root.
 3. `cargo test --workspace` -> `native\package.ps1` -> `installer\build-msi.ps1 -SkipPackage`.
    The workflow runner has MSVC and the Windows SDK, so the C++ shell DLL and sparse package are
    built/signed with a fresh self-signed cert each run.
@@ -139,7 +139,10 @@ integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
    ```json
    {"version":"1.5.14","tag":"v1.5.14","msi_url":"https://github.com/borncode-app/borncompress/releases/download/v1.5.14/BornCompress-Setup.msi","sha256":"…","size":47800000}
    ```
-5. Create the GitHub Release if missing (`gh release create`, generated notes) and upload
+5. Attest the MSI with `actions/attest` (pinned to a commit), which records that this workflow built it from
+   the tagged commit. Check with `gh attestation verify <msi> -R borncode-app/borncompress`. 1.5.14 and older
+   have no attestation.
+6. Create the GitHub Release if missing (`gh release create`, generated notes) and upload
    `BornCompress-Setup.msi` + `latest.json` (`gh release upload --clobber`).
 
 The app reads `https://github.com/borncode-app/borncompress/releases/latest/download/latest.json`
