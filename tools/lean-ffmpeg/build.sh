@@ -9,7 +9,16 @@ ROOT="${ROOT:-/work}"
 BUILD_DIR="$ROOT/build/lean"
 SRC_DIR="$BUILD_DIR/src"
 PREFIX="$BUILD_DIR/prefix"
-OUT_DIR="$ROOT/dist/lean"
+ENABLE_SMALL="${ENABLE_SMALL:-1}"
+case "$ENABLE_SMALL" in
+    0|1) ;;
+    *) echo "ENABLE_SMALL must be 0 or 1 (got: $ENABLE_SMALL)" >&2; exit 2 ;;
+esac
+if [ "$ENABLE_SMALL" = "1" ]; then
+    OUT_DIR="${OUT_DIR:-$ROOT/dist/lean}"
+else
+    OUT_DIR="${OUT_DIR:-$ROOT/dist/lean-fast}"
+fi
 JOBS="${JOBS:-$(nproc)}"
 
 FFMPEG_VERSION="9.1"
@@ -30,6 +39,21 @@ STRIP="x86_64-w64-mingw32-strip"
 CROSS_PREFIX="x86_64-w64-mingw32-"
 
 mkdir -p "$BUILD_DIR"
+
+echo "== toolchain =="
+"$CC" --version | sed -n '1p'
+"${CROSS_PREFIX}ld" --version | sed -n '1p'
+nasm -v
+meson --version
+if command -v dpkg-query >/dev/null 2>&1; then
+    dpkg-query -W -f='${Package} ${Version}\n' \
+        gcc-mingw-w64-x86-64-win32 \
+        binutils-mingw-w64-x86-64 \
+        mingw-w64-x86-64-dev \
+        nasm \
+        meson
+fi
+echo "ENABLE_SMALL=$ENABLE_SMALL OUT_DIR=$OUT_DIR JOBS=$JOBS"
 
 fetch() {
     local name="$1" url="$2" sha="$3"
@@ -139,6 +163,10 @@ EOF
 )
 
 echo "== ffmpeg =="
+CONFIGURE_EXTRA=()
+if [ "$ENABLE_SMALL" = "1" ]; then
+    CONFIGURE_EXTRA+=(--enable-small)
+fi
 (
     cd "$SRC_DIR/ffmpeg"
     ./configure \
@@ -157,7 +185,7 @@ echo "== ffmpeg =="
         --disable-debug \
         --disable-ffplay \
         --disable-ffprobe \
-        --enable-small \
+        "${CONFIGURE_EXTRA[@]}" \
         --enable-gpl \
         --enable-zlib \
         --enable-libdav1d \
@@ -179,10 +207,10 @@ echo "== ffmpeg =="
 )
 
 mkdir -p "$OUT_DIR"
-cp "$SRC_DIR/ffmpeg/ffmpeg.exe" "$BUILD_DIR/ffmpeg-unstripped.exe"
+cp "$SRC_DIR/ffmpeg/ffmpeg_g.exe" "$BUILD_DIR/ffmpeg-unstripped.exe"
 cp "$SRC_DIR/ffmpeg/ffmpeg.exe" "$OUT_DIR/ffmpeg.exe"
 "$STRIP" --strip-all "$OUT_DIR/ffmpeg.exe"
 
 file "$OUT_DIR/ffmpeg.exe"
-ls -l "$OUT_DIR/ffmpeg.exe"
+ls -l "$BUILD_DIR/ffmpeg-unstripped.exe" "$OUT_DIR/ffmpeg.exe"
 "${CROSS_PREFIX}objdump" -p "$OUT_DIR/ffmpeg.exe" | sed -n '/DLL Name/p'
