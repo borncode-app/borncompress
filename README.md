@@ -29,19 +29,20 @@ once), includes FFmpeg, and adds the right-click command.
 You get a Start menu shortcut, a desktop shortcut, the app, and **Compress to ~19MB** in the
 right-click menu for video files.
 
-### Check it for viruses yourself
+<a id="check-it-for-viruses-yourself"></a>
 
-1. Download `BornCompress-Setup.msi` from [Releases](https://github.com/borncode-app/borncompress/releases/latest).
-2. Open [virustotal.com](https://www.virustotal.com/gui/home/upload), choose the file, and click **Confirm upload**.
-   If it was scanned before, click **Reanalyze** for a fresh result.
-3. Check that you scanned the file we published. Run this in PowerShell:
+### Check your download
 
-   ```powershell
-   Get-FileHash "$HOME\Downloads\BornCompress-Setup.msi"
-   ```
+GitHub calculates the SHA-256 of every file on the
+[release page](https://github.com/borncode-app/borncompress/releases/latest) and shows it next to the file:
 
-   The hash must match the SHA-256 on the VirusTotal page and the one next to the file on the release page.
-   If a single byte of the file changes, the hash changes too.
+<img src="docs/demo/github-sha256.png" width="760" alt="SHA-256 next to BornCompress-Setup.msi on the GitHub release page">
+
+Run this in PowerShell and compare. If a single byte of the file changes, the hash changes too.
+
+```powershell
+Get-FileHash "$HOME\Downloads\BornCompress-Setup.msi"
+```
 
 Versions after 1.5.14 also carry a signed record that GitHub built the installer from this repository's code.
 Check it with the [GitHub CLI](https://cli.github.com):
@@ -50,10 +51,8 @@ Check it with the [GitHub CLI](https://cli.github.com):
 gh attestation verify "$HOME\Downloads\BornCompress-Setup.msi" -R borncode-app/borncompress
 ```
 
-Version 1.5.14, scanned on December 28, 2026: 0 of 62 security vendors flagged the installer.
-[See the live result](https://www.virustotal.com/gui/file/e0cba8f8e46f9d93e0c89d89c660672df594c8c98b72507739d7ba3ade28f5ce).
-
-<img src="docs/demo/virustotal-1.5.14.png" width="760" alt="VirusTotal result for the 1.5.14 installer: 0 of 62 vendors flagged it">
+To scan it for viruses, upload the file to [VirusTotal](https://www.virustotal.com/gui/home/upload).
+Version 1.5.14 on December 28, 2026: [0 of 62 security vendors flagged it](https://www.virustotal.com/gui/file/e0cba8f8e46f9d93e0c89d89c660672df594c8c98b72507739d7ba3ade28f5ce).
 
 The installer isn't signed with a paid Windows certificate, so SmartScreen may still show a warning.
 
