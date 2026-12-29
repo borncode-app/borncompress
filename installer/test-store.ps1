@@ -54,7 +54,7 @@ $licenseFiles = @('FFMPEG-COPYING.GPLv2.txt', 'THIRD-PARTY-NOTICES.txt')
 $licenseDir = Join-Path $PSScriptRoot 'licenses'
 $forbiddenStoreStrings = @(
     'latest.json',
-    'api.github.com/repos/borncode-app/borncompress/releases',
+    'api.github.com/repos/',
     'msiexec',
     'BornCompress-update',
     'BornCompressUpdate',
