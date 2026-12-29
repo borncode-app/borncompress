@@ -8,11 +8,17 @@
 
 A native app for Windows 10 and 11, built with Rust and WinUI 3.
 
-[Get it from Microsoft Store](https://apps.microsoft.com/detail/9PMWXT7BL0XF) · [What's new](#whats-new-in-160) · [Install](#install) · [Use](#use) · [Command line](#command-line) · [Build](#build)
+[![Latest GitHub release](https://img.shields.io/github/v/release/borncode-app/borncompress?label=release)](https://github.com/borncode-app/borncompress/releases/latest)
+[![Latest MSI downloads from GitHub releases](https://img.shields.io/github/downloads/borncode-app/borncompress/latest/BornCompress-Setup.msi?label=latest%20MSI%20downloads)](https://github.com/borncode-app/borncompress/releases/latest)
+[![License: MIT](https://img.shields.io/github/license/borncode-app/borncompress?label=license)](LICENSE)
+[![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](#install)
 
-<sub>or [download the .msi installer](https://github.com/borncode-app/borncompress/releases/latest/download/BornCompress-Setup.msi)</sub>
+<a href="https://apps.microsoft.com/detail/9PMWXT7BL0XF"><img src="https://get.microsoft.com/images/en-us%20dark.svg" width="205" height="56" alt="Get it from Microsoft Store"></a>
+<a href="https://github.com/borncode-app/borncompress/releases/latest/download/BornCompress-Setup.msi"><img src="assets/brand/borncompress-msi-download.svg" width="205" height="56" alt="Download BornCompress-Setup.msi for Windows"></a>
 
-<img src="docs/demo/app-trim.png" width="760" alt="Trimming a two-minute video down to ten seconds">
+[What's new](#whats-new-in-160) · [Install](#install) · [Use](#use) · [Command line](#command-line) · [Build](#build)
+
+<img src="docs/demo/app-compress.gif" width="760" alt="Compressing a 35.9 second holiday clip in BornCompress: the 538.3 MB video is trimmed to 30 seconds and compressed to a 17.82 MB file ready to share.">
 
 </div>
 
@@ -23,6 +29,10 @@ A native app for Windows 10 and 11, built with Rust and WinUI 3.
 </div>
 
 Smaller downloads, in-app Microsoft Store updates, and a new logo. See the [1.6.0 release notes](release-notes/1.6.0.md) for the full list.
+
+<div align="center">
+<img src="docs/demo/borncompress-features.svg" width="760" alt="BornCompress features: a 19 MB output cap that re-encodes anything larger; trimming with handles, playhead snapping and preview; NVIDIA NVENC hardware encoding on supported GPUs with x264 otherwise; videos encoded locally and never uploaded; Compress to ~19MB in the Windows Explorer right-click menu for videos; and automatic Windows light and dark themes.">
+</div>
 
 ## Install
 
@@ -55,6 +65,9 @@ right-click menu for video files.
 
 ### Check your download
 
+<details>
+<summary>Verify the file hash, build record, and virus scan</summary>
+
 GitHub calculates the SHA-256 of every file on the
 [release page](https://github.com/borncode-app/borncompress/releases/latest) and shows it next to the file.
 Run this in PowerShell and compare. If a single byte of the file changes, the hash changes too.
@@ -73,6 +86,8 @@ gh attestation verify "$HOME\Downloads\BornCompress-Setup.msi" -R borncode-app/b
 To scan it for viruses, upload the file to [VirusTotal](https://www.virustotal.com/gui/home/upload).
 Our own scan result is on the release page.
 
+</details>
+
 The installer isn't signed with a paid Windows certificate, so SmartScreen may still show a warning.
 
 ### Repair or uninstall
@@ -81,18 +96,18 @@ Open the same installer again, or uninstall from *Settings > Apps > Installed ap
 removes the app, the Start menu and desktop shortcuts, the right-click command, and its signing
 certificate.
 
+<details>
+<summary>Screenshots, cancelled setup, and failed setup</summary>
+
 | Repair or uninstall | App still open | Uninstalled |
 | :---: | :---: | :---: |
 | ![Repair or uninstall](docs/demo/installer-maintenance.png) | ![Close the app to continue](docs/demo/installer-in-use.png) | ![Uninstalled](docs/demo/installer-removed.png) |
-
-<details>
-<summary>Cancelled and failed setup</summary>
 
 | Confirm cancel | Cancelled | Failed |
 | :---: | :---: | :---: |
 | ![Confirm cancel](docs/demo/installer-cancel-confirm.png) | ![Cancelled](docs/demo/installer-cancelled.png) | ![Failed](docs/demo/installer-failed.png) |
 
-Both undo everything setup had copied.
+Cancelling or failing setup undoes everything it had copied.
 
 </details>
 
@@ -158,11 +173,16 @@ On Windows 10 it sits below **Play**.
 
 ### Messages you may see
 
+<details>
+<summary>Longer than 5 minutes, too long to fit, and unreadable file</summary>
+
 | Longer than 5 minutes | Too long to fit | Unreadable file |
 | :---: | :---: | :---: |
 | ![Long video question](docs/demo/app-long.png) | ![Video too long](docs/demo/app-too-long.png) | ![Unreadable video](docs/demo/app-error.png) |
 
 Trimming solves the first two.
+
+</details>
 
 ### Updates
 
