@@ -179,11 +179,11 @@ The Windows test job downloads `lean-ffmpeg` into `dist/lean` and runs
 `installer/licenses/` notices, the five pinned upstream archives and eight pinned Debian snapshot
 source files; `verify-source-bundle.ps1` checks it before packaging in the release workflow.
 
-**CI status:** the GitHub Actions workflow has **not** yet run on GitHub. The Dockerfile and build
-steps were validated locally in the pinned builder container (including archive hash checks and the
-notice scan); `workflow_call`/build/test/artifact transfer, the clean-build notice check, both output
-hashes and the draft-first release publishing still need the first real GitHub Actions run.
-`workflow_dispatch` workflows only appear once the workflow file is on the default branch.
+**CI status:** GitHub Actions run `52409009121` passed the lean build, clean-build notice check,
+artifact handoff, Windows smoke test, workspace tests and MSI build. Still unproven on GitHub: the
+release `version` job and secret gate, `actions/attest` attestation, the Store steps and the
+draft-first release publishing; those need a real tag run. `workflow_dispatch` workflows only appear
+once the workflow file is on the default branch.
 
 ### Local build and clean-clone notice regeneration
 
