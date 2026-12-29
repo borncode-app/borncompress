@@ -203,7 +203,7 @@ manual checklist in `docs\testing\testing-strategy.md`.
   reads this file from the current directory upwards, so build from inside the repository.
 - `native\crates\gui\build.rs` delay-loads `api-ms-win-appmodel-runtime-l1-1-5.dll`. `windows-reactor` imports
   two functions from it that Windows 10 does not have, and a normal import stops the exe from starting there.
-- `native\crates\gui\build.rs` embeds the BornCompress icon and version (`1.6.0.0`, read from
+- `native\crates\gui\build.rs` embeds the BornCompress icon and version (`1.6.1.0`, read from
   `CARGO_PKG_VERSION`) via `rc.exe`; warns and skips if `rc.exe` is absent.
 
 ## 3. Build the MSI (`installer\build-msi.ps1`)
@@ -212,7 +212,7 @@ manual checklist in `docs\testing\testing-strategy.md`.
 .\installer\build-msi.ps1
 ```
 
-- Reads the version from `native\Cargo.toml` (`1.6.0`) or takes `-Version`.
+- Reads the version from `native\Cargo.toml` (`1.6.1`) or takes `-Version`.
 - Calls `native\package.ps1` if `dist\BornCompress.exe` is missing (`-SkipPackage` to forbid).
 - Downloads WiX Toolset 3.11 binaries to `installer\.tools\wix311` on first use (pinned SHA-256
   `2C1888D5D1DBA377FC7FA14444CF556963747FF9A0A289A3599CF09DA03B9E2E`).
@@ -341,7 +341,7 @@ FFmpeg build; published `1.5.15` still contains the stock GPL v3 build.
    publishes anywhere.
 7. Generate `installer\out\latest.json`:
    ```json
-   {"version":"1.6.0","tag":"v1.6.0","msi_url":"https://github.com/borncode-app/borncompress/releases/download/v1.6.0/BornCompress-Setup.msi","sha256":"…","size":…}
+   {"version":"1.6.1","tag":"v1.6.1","msi_url":"https://github.com/borncode-app/borncompress/releases/download/v1.6.1/BornCompress-Setup.msi","sha256":"…","size":…}
    ```
 8. Attest the MSI with `actions/attest` (pinned to a commit) in the build job, which records that this
    workflow built it from the tagged commit. Check with
@@ -432,8 +432,8 @@ Release steps for maintainers:
 # 4. record the version under Versioning below and in a decisions.md heading ending in (X.Y.Z)
 # 5. write release-notes/<version>.md (required by the version job and used as the GitHub release notes)
 #    and release-notes/<version>-store.txt (plain-text Store "What's new", <=1500 chars, no GitHub download links)
-git commit -am "chore: release v1.6.0"
-git tag v1.6.0
+git commit -am "chore: release v1.6.1"
+git tag v1.6.1
 git push origin main --tags
 # 6. if store_submit fails with HTTP 403: upload the Store MSIX by hand (docs/store-upload-guide/index.html),
 #    then after it is in certification publish GitHub with scripts\publish-release.ps1 from the run's artifacts
@@ -695,7 +695,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
   On click it runs `BornCompress.exe "<file>"`, which opens the Trim screen for that clip.
 - The extension starts the app through the desktop Explorer (`LaunchFromExplorer`), because children of
   the packaged COM surrogate inherit its package identity and get a gray placeholder taskbar icon.
-- `AppxManifest.xml` version is `1.6.0.0`; bump it with each release. Built artifacts
+- `AppxManifest.xml` version is `1.6.1.0`; bump it with each release. Built artifacts
   (`staging/`, `.msix`, `mapping.txt`, certs) are gitignored.
 - The installed helpers under `shell\` are `register-shell.ps1`, `unregister-shell.ps1`,
   `trust-shell.ps1`, `untrust-shell.ps1` (deferred custom actions) and `remove-per-user.ps1`.
@@ -734,6 +734,8 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
   and be newer than every published tag.
 
 ## Versioning
+
+`1.6.1` - Large x264 encodes (above 1920×1080) always add `-rc-lookahead 15`; decoder/encoder thread caps (8/12) still only lower automatic counts. On a 60 s 4K test, peak commit was 2424.7 MB vs 3324.9 MB old (-27%) with mean VMAF -0.060 (lookahead 8 and 10 were rejected comparisons); on a 2 s 4K test the new command used less peak memory than old at 2/4/6/8 CPUs (old 12-CPU run skipped), and under a 2500 MiB Job Object limit old failed while new completed. The Microsoft Store build now shows `Updated to X.Y.Z` on right-click and Trim launches and keeps it across windows, reports busy vs app-data lock errors correctly, keeps the busy message visible with the long-video prompt, and coordinates compression/install through `activity.lock`; these Store notice fixes apply to updates made from 1.6.1 onward. The MSI/GitHub build changes only the large-x264 settings. Release notes: `release-notes/1.6.1.md`, Store text: `release-notes/1.6.1-store.txt`.
 
 `1.6.0` - The Microsoft Store build checks Microsoft Store updates at launch, shows `Update available`, installs with progress and cancel, reports per-type errors with `Details`/`HRESULT`, and shows `Updated to X.Y.Z` on any launch when a recorded pre-update version differs; it never contacts GitHub for updates or shows the star count. The notice first ships in 1.6.0, so it first helps when the Store release after 1.6.0 is available. The MSI/GitHub build is unchanged. Ships the lean GPL v2+ FFmpeg build (about 19 MB instead of about 105 MB), with notices and corresponding source, a 25 MB MSI (down from 50 MB in 1.5.15) and a 31 MB Store package (down from 62 MB), plus new brand artwork. Release notes now live in `release-notes/<version>.md`, with Store "What's new" text in `release-notes/<version>-store.txt`. (Store real-update verification is still a manual desktop check.) 1.6.0 was submitted to the Store by hand on 2026-12-29 (the workflow's `store_submit` step returned HTTP 403), then published to GitHub with `scripts\publish-release.ps1` from run `52517487471`'s artifacts.
 

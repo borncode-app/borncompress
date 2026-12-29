@@ -11,7 +11,7 @@
 - [[README]] — user-facing introduction and installation guide
 - [[decisions]] — design decisions log
 - [[DESIGN]] — design system for the BornCompress WinUI 3 app
-- `release-notes/1.6.0.md` — GitHub release notes for the current version (read by `release.yml`)
+- `release-notes/1.6.1.md` - GitHub release notes for the current version (read by `release.yml`)
 
 ---
 

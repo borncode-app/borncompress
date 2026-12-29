@@ -45,7 +45,7 @@ Releases (MSI build) or Microsoft Store (Store build) for updates on launch.
 - Rust workspace in `native/`: `core` (library), `gui` (`BornCompress.exe`), `cli` (`BornCompress-cli.exe`), `bench` (`encode-bench.exe`)
 - English-only UI; copy is trimmed to avoid botsplaining (see [[DESIGN]])
 - Windows target (WinUI 3 + self-contained Windows App Runtime beside the exe)
-- Fix version `1.6.0` in `native/Cargo.toml`; tag `v1.6.0` triggers `.github/workflows/release.yml`; `release-notes/1.6.0.md` holds the GitHub release notes
+- Fix version `1.6.1` in `native/Cargo.toml`; tag `v1.6.1` triggers `.github/workflows/release.yml`; `release-notes/1.6.1.md` holds the GitHub release notes
 - FFmpeg is the only bundled media binary; `ffprobe` was removed
 - Output is H.264 video + AAC audio in MP4
 
@@ -80,7 +80,7 @@ Read with:
 
 - Author: Piyabordee
 - AI-Assisted Development: 100% developed with AI assistance (Author designed logic, AI implemented code)
-- First Release: v1.0.0 (current: v1.6.0, 19MB-only target, remembered Save-to folder, remembered Trim volume, context-menu launches through Explorer, Microsoft Store update notices, lean FFmpeg and new brand)
+- First Release: v1.0.0 (current: v1.6.1, 19MB-only target, remembered Save-to folder, remembered Trim volume, context-menu launches through Explorer, Microsoft Store update notices, lean FFmpeg, new brand and lower peak memory for large videos)
 
 ---
 

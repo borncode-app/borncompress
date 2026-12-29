@@ -38,7 +38,7 @@ Read with:
 
 ```text
 native/
-├── Cargo.toml                       # workspace version 1.6.0, release profile (thin LTO, strip)
+├── Cargo.toml                       # workspace version 1.6.1, release profile (thin LTO, strip)
 ├── package.ps1                      # cargo build --release + lean dist\
 └── crates/
     ├── core/                        # borncompress-core (library)
