@@ -19,7 +19,7 @@ is verified manually (see Manual Checks), not in unit tests.
 
 ## Context Snapshot
 
-- **64 default / 65 Store tests**: 40 core unit + 13 core integration + 8 GUI unit (+1 Store-only GUI test) + 3 CLI argument tests
+- **71 default / 73 Store tests**: 47 core unit + 13 core integration + 8 GUI unit (+2 Store-only GUI tests) + 3 CLI argument tests
 - Core unit tests: `native/crates/core/src/lib.rs`, `native/crates/core/src/update.rs`
 - Core integration tests: `native/crates/core/tests/runner.rs` with `tests/bin/fake_ffmpeg.rs`
 - Update tests spin up a `TcpListener` on `127.0.0.1` and exercise WinHTTP check/download/SHA-256;
@@ -30,7 +30,8 @@ is verified manually (see Manual Checks), not in unit tests.
   shared/exclusive `activity.lock` file lock (two shared holders, exclusive conflicts in both
   directions, release on drop, unavailable path), and the recorded `store_update_version` setting
   (a differing version is taken once and keeps other settings, a same-version record survives while
-  another window holds the exclusive install lock and clears as stale without one, concurrent takes
+  another window holds the exclusive install lock; stale cleanup takes a shared activity lock (it
+  coexists with encoder shared locks and is blocked by an installer's exclusive lock), concurrent takes
   produce one winner, and `clear_store_update_version(version)` removes only its own version)
 - GUI, MSI, the Store API flow and the shell extension are verified manually (screenshots, UI
   Automation, msiexec, a packaged Store update)
@@ -79,6 +80,7 @@ Behaviour comes from the input file content (parallel-safe, no env vars):
 - `-version` → succeeds; `lavfi` NVENC probe → exits 0
 - `-frames:v 1` frame extraction → writes `fake-jpeg` (fails with `FAIL`)
 - encode → emits `time=…\r` progress (0/25/50/75/100 %), writes fake output
+- `LOG_ARGS` → appends each invocation's arguments (tab-separated) to `<input>.args.log`, so retry tests can inspect both the NVENC and x264 commands
 - `SLEEP` → creates partial output early and emits progress for 3 s (cancel test)
 - `FAIL` → `Permission denied` on stderr, exit 1
 - `-c copy` remux → writes a small file
@@ -89,15 +91,15 @@ Behaviour comes from the input file content (parallel-safe, no env vars):
 |------|-------|
 | Bitrate formula / ranges / formatting | `bitrate_matches_python_examples`, `bitrate_ranges_by_duration`, `formats_durations` |
 | Target / output name / settings / activity lock | `existing_outputs_get_the_next_free_number`, `target_and_output_name` (17.5 target, 19 MB output and copy limit, `_compressed_19mb.mp4`), `activity_lock_shares_encoders_and_excludes_updates` (two shared locks succeed, exclusive refused while shared held, shared refused while exclusive held, released on drop, unavailable path), `settings_remember_output_dir_and_fallback` (saved folder, missing folder fallback, bad JSON), `settings_keep_volume_and_output_dir_together`, `saving_beside_the_video_keeps_the_remembered_folder`, `trim_volume_levels_and_mute` |
-| Store update record | `settings_remember_pending_store_update_version` (differing version taken once, same-version stale cleared, version-scoped clear keeps other settings), `old_version_window_keeps_pending_update_record`, `store_update_record_is_consumed_once_across_windows` |
-| GUI helpers | `explorer_select_argument_quotes_only_the_path` (`Show in folder` raw argument for spaced and Thai paths), `drop_files_holds_one_wide_path` (clipboard file list), Store-only `install_lock_errors_distinguish_busy_and_unavailable` (Busy/Unavailable copy mapping) |
+| Store update record | `settings_remember_pending_store_update_version` (differing version taken once, same-version stale cleared, version-scoped clear keeps other settings), `old_version_window_keeps_pending_update_record`, `stale_store_update_clears_while_encoder_shared_lock_held`, `store_update_record_is_consumed_once_across_windows` |
+| GUI helpers | `explorer_select_argument_quotes_only_the_path` (`Show in folder` raw argument for spaced and Thai paths), `drop_files_holds_one_wide_path` (clipboard file list), Store-only `shared_encode_lock_blocks_only_for_busy_or_install` (busy/install block, unavailable continues), `install_lock_errors_distinguish_busy_and_unavailable` (Busy/Unavailable copy mapping) |
 | Progress parser (43 cases) | `parses_progress_times`, `string_cases_match_the_python_recording` |
-| Duration parsing / ffmpeg-only probe | `parses_ffmpeg_duration_lines`, `video_duration_reads_ffmpeg_output`, `video_info_reads_duration_and_resolution`, `parses_video_resolution_from_ffmpeg_metadata` |
-| Command builder incl. trim | `build_command_x264_structure`, `build_command_nvenc_structure`, `build_command_rejects_too_long_video`, `build_command_accepts_custom_target_and_audio` (trim `-ss`/`-t` + clip bitrate), `build_command_large_x264_limits_threads_and_lookahead`, `large_x264_limits_apply_only_above_1080p_x264` |
+| Duration parsing / ffmpeg-only probe | `parses_ffmpeg_duration_lines`, `video_duration_reads_ffmpeg_output`, `video_info_reads_duration_and_resolution`, `parses_video_resolution_from_ffmpeg_metadata`, `video_resolution_picks_highest_pixel_count_in_input_section`, `video_resolution_prefers_default_disposition_like_ffmpeg`, `video_resolution_ignores_title_output_and_attached_picture`, `video_resolution_skips_attached_picture_and_hex_tags` |
+| Command builder incl. trim | `build_command_x264_structure`, `build_command_nvenc_structure`, `build_command_rejects_too_long_video`, `build_command_accepts_custom_target_and_audio` (trim `-ss`/`-t` + clip bitrate), `build_command_large_x264_limits_threads_and_lookahead`, `large_x264_caps_only_lower_automatic_threads` (2/4/6/8/12/16/unknown CPUs and height clamps), `build_command_large_x264_lookahead_always_and_threads_only_when_lowering`, `large_x264_limits_apply_only_above_1080p_x264` |
 | Discovery / encoder | `finds_ffmpeg_beside_executable`, `encoder_override_skips_detection`, `nvenc_probe_success_selects_nvenc` |
 | Copy/remux/cleanup | `copy_threshold_and_mp4_copy` (19 MB limit), `failed_remux_removes_partial_output`, `remove_partial_handles_missing_and_existing_files`, `remux_uses_fake_ffmpeg_and_cleans_up_on_failure` |
 | Runner | `run_ffmpeg_reports_progress_and_output_size`, `run_ffmpeg_cancel_kills_child_and_removes_partial`, `run_ffmpeg_failure_removes_partial_and_keeps_details` |
-| 19 MB limit | `normal_nvenc_overshoot_fits_without_a_retry`, `oversized_nvenc_output_is_retried_with_x264`, `oversized_x264_output_is_retried_at_a_lower_bitrate`, `output_that_cannot_fit_fails_and_is_removed` |
+| 19 MB limit | `normal_nvenc_overshoot_fits_without_a_retry`, `oversized_nvenc_output_is_retried_with_x264` (4K: NVENC has no thread/lookahead limits, x264 retry has decoder 8, encoder 12, lookahead 8), `oversized_x264_output_is_retried_at_a_lower_bitrate`, `output_that_cannot_fit_fails_and_is_removed` |
 | Frame extraction | `extract_frame_writes_preview_and_reports_failures` |
 | Trim geometry / video fit | `timeline_round_trips_and_clamps`, `timeline_survives_missing_size_and_duration`, `snap_matches_displayed_tenths_and_keeps_exact_end`, `fit_letterboxes_and_pillarboxes` |
 | Update (GitHub) | `parses_and_compares_versions`, `parses_manifest_and_rejects_incomplete`, `update_check_reads_release_and_manifest`, `download_verifies_checksum_and_reports_progress`, `restart_codes_count_as_installed` |
@@ -170,15 +172,16 @@ Run `dist\BornCompress.exe` after `.\native\package.ps1`:
       unless compressing, and `Updated to X.Y.Z` appears on any launch (including a context-menu
       launch on Trim) when the recorded pre-update version exists and differs (also when Windows does
       not restart the app itself), then clears the record once; a same-version record stays while
-      another window holds the install lock and clears as stale only when no install lock is held
+      another window holds the install lock, and stale cleanup takes a shared activity lock so an
+      installer's exclusive lock prevents it while encoder shared locks do not
       (Microsoft restarts an app registered for restart only if it ran at least 60 seconds);
       low-battery/Wi-Fi/other failures show type-specific copy with `Details` and an `HRESULT` for
       other errors; two windows can compress together, and a second instance trying to compress
       during install (or install during compression) gets `BornCompress is busy` (in the update banner
       on Trim) with its pending update kept; when the over-5-minute confirmation meets a busy lock the
       dialog closes so the busy InfoBar is visible and the selected video can retry; an unopenable
-      lock file shows `Couldn't install the update` / `Couldn't access the app data folder. Reinstall
-      BornCompress.` in the update banner and keeps the update available for retry. Also verify the Store check is silent with no package identity (unpackaged
+      lock file shows `Couldn't install the update` / `Couldn't access the app data folder. Try again.`
+      in the update banner and keeps the update available for retry. Also verify the Store check is silent with no package identity (unpackaged
       debug build without the simulate env var) and that the Store package still lists only the
       `runFullTrust` capability.
 - [ ] Store release builds: verify the Store exe has no GitHub update strings (`latest.json`,

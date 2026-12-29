@@ -63,25 +63,32 @@ ffmpeg -hide_banner -i <input>
 
 FFmpeg exits 1 (no output given) and prints stream metadata to stderr. `get_video_info()` returns
 `VideoInfo { duration, resolution }`: `parse_duration_line()` reads the first
-`Duration: HH:MM:SS.ss` (returns `None` for `N/A`), and `parse_video_resolution()` reads the first
-`WIDTHxHEIGHT` token on a `Video:` stream line (ignoring codec tags such as `0x31637661`);
-`get_video_duration()` returns just the duration. The tail of stderr is used as the error detail if
-no duration is found.
+`Duration: HH:MM:SS.ss` (returns `None` for `N/A`), and `parse_video_resolution()` selects the video
+stream FFmpeg would pick without `-map`: only trimmed `Stream #` video lines inside an `Input #`
+section are considered, `(attached pic)` is skipped, and lines are scored like FFmpeg 9.1
+`map_auto_video` (`width * height + 5_000_000` when the disposition is `default`); codec hex tags
+such as `0x31637661` are ignored. `get_video_duration()` returns just the duration. The tail of
+stderr is used as the error detail if no duration is found.
 
 ### Encoding (x264 fallback)
 
 ```text
 ffmpeg -y [-ss START] [-threads 8] -i <input> [-t DURATION]
-  -c:v libx264 -preset faster -b:v <video_kbps>k [-threads 12 -rc-lookahead 8]
+  -c:v libx264 -preset faster -b:v <video_kbps>k [-threads 12] -rc-lookahead 8
   -fps_mode passthrough -pix_fmt yuv420p
   -c:a aac -b:a 128k
   <output>
 ```
 
-`-threads 8` before `-i` caps decoder threads and `-threads 12 -rc-lookahead 8` after `-b:v` caps
-x264 encoder threads and lookahead. Both are added only when the probed video is larger than
-1920×1080 and x264 is used; 1080p and NVENC commands are unchanged. On 4K clips these caps lower
-peak commit memory by about a third (see [[docs/reference/constants]]).
+When the probed video is larger than 1920×1080 and x264 is used, `-rc-lookahead 8` is always added
+(preset `faster` defaults to lookahead 20). The thread caps only ever lower FFmpeg/x264 automatic
+values, using the CPU count from `std::thread::available_parallelism()` (omitted when unknown):
+`-threads 8` before `-i` only when FFmpeg's automatic decoder threads are above 8, and `-threads 12`
+after `-b:v` only when x264's automatic threads are above 12. FFmpeg 9.1 uses
+`min(cpus + 1, 16)` for frame decoding and `min(min(cpus, ceil(height / 16)) + 1, 16)` for slice
+decoding; x264 uses `min(cpus * 3 / 2, max(1, ceil(height / 16) / 2))` (integer division,
+frame threads, not sliced). 1080p, unknown-resolution and NVENC commands are unchanged. See
+[[docs/reference/constants]].
 
 ### Encoding (NVENC)
 

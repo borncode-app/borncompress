@@ -142,7 +142,7 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
   Closing the handle releases the lock, including after a crash, so two windows can compress at
   the same time while an install excludes compression (and another install). If the lock file
   cannot be opened, encoding continues without a lock; `Install update` is refused with
-  `Couldn't install the update` / `Couldn't access the app data folder. Reinstall BornCompress.`
+  `Couldn't install the update` / `Couldn't access the app data folder. Try again.`
   shown in the update banner (also on Trim), the update stays available for retry and no install
   runs without the exclusive lock. `Install update` checks `may_start_update` (not
   `Screen::Working`), runs the pure `store_flow(InstallRequested)` transition, takes the
@@ -183,7 +183,8 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
   shows once; the notice is also shown on Trim above the command row (under the update banner if
   both exist) so a context-menu launch shows it. If the recorded version matches the running
   version, no message is shown: the record is kept while another window holds the exclusive
-  activity lock (an install is pending), and cleared as stale only when no install lock is held.
+  activity lock (an install is pending), and stale cleanup takes a shared activity lock so an
+  installer's exclusive lock prevents it while encoder shared locks do not.
   Settings reads/writes serialize through `settings.lock` in the same folder. The `--updated`
   argument is still accepted; the MSI/GitHub build is unchanged. `Canceled` (including declining
   either Windows consent dialog or pressing the progress `Cancel` button) unregisters restart,

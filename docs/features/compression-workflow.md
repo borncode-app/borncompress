@@ -18,7 +18,7 @@ the window stops FFmpeg and removes the unfinished output.
 - Hard output limit: 19 MB (`MAX_OUTPUT_BYTES`), under Discord's 20 MB free limit; bitrate target 17.5; output named `{stem}_compressed_19mb.mp4` (the GUI adds `_2`, `_3` when it exists; the CLI replaces it)
 - Single-pass encode; trimming happens in the same pass (`-ss` before `-i`, `-t` after `-i`)
 - Encoder: NVENC p1 when available, x264 `faster` fallback; `-pix_fmt yuv420p` converts 10-bit/HDR sources to 8-bit H.264
-- Large x264 (probed input above 1920×1080): `-threads 8` before `-i`, `-threads 12 -rc-lookahead 8` after `-b:v`; 1080p and NVENC commands are unchanged
+- Large x264 (probed input above 1920×1080): `-rc-lookahead 8` always, plus `-threads 8` before `-i` and/or `-threads 12` after `-b:v` only when they lower FFmpeg/x264 automatic thread counts for the available CPUs; 1080p and NVENC commands are unchanged
 - Inputs ≤ 19 MB (`COPY_MAX_BYTES = 19_000_000`) and **no trim**: copy/remux once FFmpeg can read the duration (corrupt files report an error); a trimmed clip is always encoded
 - H.264 video + AAC audio (128 kbps) in MP4
 - `-fps_mode passthrough` for the source frame timing
@@ -43,7 +43,7 @@ the window stops FFmpeg and removes the unfinished output.
 
 ### Step 0: Trim (GUI, optional)
 
-The Trim screen probes the source duration and resolution (`ffmpeg -hide_banner -i` → `Duration: HH:MM:SS.ss` and the `Video:` stream's `WIDTHxHEIGHT`),
+The Trim screen probes the source duration and resolution (`ffmpeg -hide_banner -i` → `Duration: HH:MM:SS.ss` and the video stream FFmpeg selects without `-map`),
 opens the file in the Windows media player and lets the user pick `start`/`end` by dragging handles
 (0.1 s steps). Playback covers only the selection. Files Windows can't play fall back to FFmpeg still
 frames. Applying a non-full range stores `TrimRange { start, end }` on the input; selecting another
@@ -61,10 +61,11 @@ input or applying the full range clears it.
 ```rust
 let video = get_video_info(&ffmpeg, input)?;
 let source_duration = video.duration;
-let resolution = video.resolution; // first WIDTHxHEIGHT on a Video: line
+let resolution = video.resolution; // FFmpeg-selected input video stream
 // Runs: ffmpeg -hide_banner -i <input> (exits 1, metadata on stderr)
 // parse_duration_line() reads: Duration: HH:MM:SS.ss
-// parse_video_resolution() reads: e.g. 3840x2160
+// parse_video_resolution() reads: e.g. 3840x2160, scoring pixel count plus
+// the 5_000_000 default-disposition bonus and skipping attached pictures
 ```
 
 A trim range is clamped to the probed duration; `clip_duration = end - start`. The warning and
@@ -118,8 +119,10 @@ clip duration.
   larger. Progress restarts at 0 on a retry. If no attempt fits, the output is removed and the run fails.
 - `run_ffmpeg` spawns FFmpeg hidden (`CREATE_NO_WINDOW`), stdout null, stderr piped.
 - Trimmed commands: `-ss <start>` before `-i`, `-t <duration>` right after the input file.
-- Large x264 commands (input above 1920×1080): `-threads 8` before `-i` and `-threads 12
-  -rc-lookahead 8` after `-b:v`; at or below 1080p and all NVENC commands are unchanged.
+- Large x264 commands (input above 1920×1080): `-rc-lookahead 8` always; `-threads 8` before `-i`
+  only if automatic decoder threads exceed 8 and `-threads 12` after `-b:v` only if automatic x264
+  threads exceed 12 (omitted when CPU count is unknown); at or below 1080p and all NVENC commands
+  are unchanged.
 - Progress lines (`time=HH:MM:SS.ms`) are parsed from stderr as they arrive; percent is sent when
   the integer changes. FFmpeg separates progress updates with `\r`, so the reader splits on `\r`
   and `\n`.

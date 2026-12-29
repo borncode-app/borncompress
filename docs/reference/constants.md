@@ -21,9 +21,9 @@ size, quality, or prompts for both the GUI and the CLI.
   the installing state until Cancel; legacy `BORNCODE_STORE_UPDATE_SIMULATE`), legacy
   `BORNCODE_ENCODER` still accepted
 - Store update check timeout is 10 seconds (`CHECK_TIMEOUT` in `native/crates/gui/src/store_update.rs`); Store install has no fixed timeout while Windows consent dialogs are open
-- Cross-instance activity lock: `%APPDATA%\BornCompress\activity.lock`, a std file lock where encoders take a shared lock (`try_lock_shared`) and a Store install takes an exclusive lock (`try_lock`); closing the handle releases it, including after a crash; if the file cannot be opened encoding continues and `Install update` is refused with `Couldn't install the update` / `Couldn't access the app data folder. Reinstall BornCompress.` (kept for retry), distinct from the busy InfoBar when another window holds a conflicting lock
+- Cross-instance activity lock: `%APPDATA%\BornCompress\activity.lock`, a std file lock where encoders take a shared lock (`try_lock_shared`) and a Store install takes an exclusive lock (`try_lock`); closing the handle releases it, including after a crash; if the file cannot be opened encoding continues and `Install update` is refused with `Couldn't install the update` / `Couldn't access the app data folder. Try again.` (kept for retry), distinct from the busy InfoBar when another window holds a conflicting lock
 - CLI flags: `--yes`, `--help`, `--version`
-- GUI settings: `%APPDATA%\BornCompress\settings.json` remembers the last Save-to folder (`default_output_dir`), whether to save next to the video instead (`save_beside_video`) and the Trim preview volume (`trim_volume` 0-100, default 100; `trim_muted`); it also caches the repository star count for 6 hours (`github_stars`, `github_stars_checked`) and, in the Store build only, records the pre-update version (`store_update_version`) before a Store update install (cleared once after the `Updated to` notice, on failed/cancelled installs; a same-version record is cleared as stale only when no exclusive install lock is held). Reads and writes serialize through `settings.lock` in the same folder
+- GUI settings: `%APPDATA%\BornCompress\settings.json` remembers the last Save-to folder (`default_output_dir`), whether to save next to the video instead (`save_beside_video`) and the Trim preview volume (`trim_volume` 0-100, default 100; `trim_muted`); it also caches the repository star count for 6 hours (`github_stars`, `github_stars_checked`) and, in the Store build only, records the pre-update version (`store_update_version`) before a Store update install (cleared once after the `Updated to` notice, on failed/cancelled installs; a same-version record is cleared as stale only while holding a shared `activity.lock` (which conflicts with an installer's exclusive lock and coexists with encoders). Reads and writes serialize through `settings.lock` in the same folder
 
 ## When to Read This
 
@@ -46,9 +46,10 @@ size, quality, or prompts for both the GUI and the CLI.
 | `MAX_WARN_DURATION_SECONDS` | 300 | Ask before encoding clips over 5 minutes |
 | `COPY_MAX_BYTES` | 19,000,000 (`MAX_OUTPUT_BYTES`) | Untrimmed inputs at/below this are copied/remuxed |
 | `LARGE_FRAME_PIXELS` | 1920×1080 | x264 memory caps apply above this pixel count |
-| `LARGE_X264_DECODER_THREADS` | `"8"` | Decoder thread cap for large x264 |
-| `LARGE_X264_ENCODER_THREADS` | `"12"` | x264 thread cap for large x264 |
-| `LARGE_X264_LOOKAHEAD` | `"8"` | x264 `-rc-lookahead` cap for large x264 |
+| `LARGE_X264_DECODER_THREADS` | `"8"` | Lowering cap for FFmpeg decoder threads above 1080p, used only when automatic threads > 8 |
+| `LARGE_X264_ENCODER_THREADS` | `"12"` | Lowering cap for x264 threads above 1080p, used only when automatic threads > 12 |
+| `LARGE_X264_LOOKAHEAD` | `"8"` | Always applied x264 `-rc-lookahead` cap for large x264 |
+| `FFMPEG_MAX_AUTO_THREADS` | `16` | FFmpeg 9.1 automatic frame/slice decoder thread limit |
 
 `default_output_path(input)` names the default output `{stem}_compressed_19mb.mp4` next to the input.
 
@@ -114,16 +115,26 @@ to 10 s uses the 10 s row (~14,200 kbps video).
 | `-pix_fmt` | `yuv420p` | Force 8-bit H.264 output (10-bit/HDR-safe) | — |
 | `-c:a` | `aac` | AAC audio (MP4 standard) | `libmp3lame` |
 | `-b:a` | `128k` | Audio bitrate | `64k`, `256k` |
-| `-threads` (large x264 decoder) | `8` before `-i` | Caps decoder frame threads above 1080p | — |
-| `-threads` (large x264 encoder) | `12` after `-b:v` | Caps x264 frame threads above 1080p | — |
-| `-rc-lookahead` (large x264) | `8` | Cuts lookahead frame memory above 1080p | — |
+| `-threads` (large x264 decoder) | `8` before `-i` | Lowers FFmpeg automatic decoder threads only when they exceed 8 | — |
+| `-threads` (large x264 encoder) | `12` after `-b:v` | Lowers x264 automatic threads only when they exceed 12 | — |
+| `-rc-lookahead` (large x264) | `8` | Always applied above 1080p; preset `faster` default is 20 | — |
 | `-y` | flag | Overwrite output silently | — |
 
 ### Large x264 memory caps
 
-`EncodeOptions::resolution` (from `get_video_info`) selects the caps only when x264 is used and
-`width × height > 1920 × 1080`. The command adds `-threads 8` before `-i` and `-threads 12
--rc-lookahead 8` after `-b:v`; 1080p and NVENC commands are byte-identical to before.
+`EncodeOptions::resolution` (from `get_video_info`) and `EncodeOptions::cpus` (from
+`std::thread::available_parallelism()`) select the caps only when x264 is used and
+`width × height > 1920 × 1080`. `-rc-lookahead 8` is always added. `-threads 8` before `-i` is added
+only when FFmpeg's automatic decoder threads exceed 8 (frame: `min(cpus + 1, 16)`; slice:
+`min(min(cpus, ceil(height / 16)) + 1, 16)`), and `-threads 12` after `-b:v` only when x264's
+automatic threads exceed 12 (`min(cpus * 3 / 2, max(1, ceil(height / 16) / 2))` with integer
+division, frame threads, not sliced). When the CPU count is unknown both thread flags are omitted.
+The caps therefore never raise threads on small CPUs; 1080p and NVENC commands are byte-identical
+to before.
+
+The earlier 4-second synthetic measurements below also used a 12-CPU host where both caps applied;
+the review measurements (60 s realistic low-bitrate quality and per-CPU-count memory) are below and
+detailed in [[decisions]].
 
 Measured with the shipped FFmpeg 9.1 on 4-second 3840×2160 clips (peak job commit, wall time, VMAF):
 
@@ -135,6 +146,40 @@ Measured with the shipped FFmpeg 9.1 on 4-second 3840×2160 clips (peak job comm
 
 Under a 2500 MiB Job Object memory limit the baseline command failed to allocate (`exit -542398533`)
 for both H.264 and HEVC, while the capped command completed (peak 2182.6 MB and 2391.7 MB).
+
+### Review measurements (2026-12-30)
+
+Shipped FFmpeg 9.1 (SHA-256 `29FEC94A75E872E5A40F711BD852028E259E2B5DEFF37C4018E2C74503CB72C3`),
+12 logical CPUs, one job at a time under a Job Object with free commit checked first. The 60 s source
+is 3840×2160 30 fps: 25 s trailer + 20 s holiday clip + 15 s `testsrc2` (74.7 Mbps video, 60 s 48 kHz
+mono AAC 128k, 561,305,054 bytes). At the exact 60 s app bitrate 2261k (all first passes exceeded
+19 MB, so the app would retry at a lower bitrate):
+
+| Encode | Lookahead | VMAF mean | VMAF p1 | VMAF min | Bytes | Time (s) | Peak commit (MB) |
+|--------|-----------|-----------|---------|----------|-------|----------|------------------|
+| Old (no large-x264 flags) | 20 (preset default) | 69.974 | 31.234 | 27.650 | 21,593,090 | 63.42 | 3324.9 |
+| New | 8 | 69.026 | 27.342 | 24.219 | 21,777,762 | 70.49 | 2246.5 |
+| New | 10 | 69.378 | 28.483 | 25.388 | 21,695,694 | 66.79 | 2299.1 |
+| New | 15 | 69.914 | 30.186 | 26.963 | 21,579,674 | 52.95 | 2424.7 |
+
+Lookahead 8 drops mean VMAF by 0.948 (>0.5); 10 drops 0.596; 15 drops 0.060 and still lowers peak
+commit 27.1% vs old. Recommendation if the >0.5 VMAF drop matters: lookahead 15; the implementation
+keeps lookahead 8 as specified.
+
+Per-CPU memory on a 2 s 3840×2160 30 fps H.264 clip (`-b:v 35712k`), Job Object affinity and memory
+limit, one run at a time:
+
+| Logical CPUs | Old peak MB (time s) | New peak MB (time s) | New added flags | Peak change |
+|--------------|----------------------|----------------------|-----------------|-------------|
+| 2 | 1381.7 (7.92) | 1079.8 (6.33) | `-rc-lookahead 8` | -21.9% |
+| 4 | 1742.8 (4.00) | 1439.6 (4.19) | `-rc-lookahead 8` | -17.4% |
+| 6 | 2126.3 (2.56) | 1823.2 (2.56) | `-rc-lookahead 8` | -14.3% |
+| 8 | 2508.7 (2.79) | 2180.8 (2.43) | `-threads 8` (decoder), `-rc-lookahead 8` | -13.1% |
+| 12 | skipped* | 2181.2 (1.87) | `-threads 8` (decoder), `-threads 12` (encoder), `-rc-lookahead 8` | not measured* |
+
+\* Old 12-CPU run was skipped after free commit stayed below the 3400 MiB safe threshold; the earlier
+4 s 12-CPU baseline was 3276.5-3278.8 MB vs new 2181.2 MB. New peak was lower than old at every
+measured old/new pair (2/4/6/8).
 
 ### Known limitation: NVENC overshoot on long low-bitrate clips
 

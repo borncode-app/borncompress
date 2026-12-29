@@ -197,7 +197,7 @@ UI text never uses Comfortaa.
   after a crash, so two windows can compress at the same time while an install excludes compression
   (and another install). If the lock file cannot be opened, encoding continues without a lock and the
   Store install is refused with `Couldn't install the update` / `Couldn't access the app data folder.
-  Reinstall BornCompress.` inside the update banner, keeping the update available for retry. A second
+  Try again.` inside the update banner, keeping the update available for retry. A second
   instance trying to encode while another installs, or trying to install while another encodes, gets
   `BornCompress is busy` / `Try again when the other window finishes.`; for `Install update` it
   appears in the update banner and the pending update is kept so the user can retry; on the Trim
@@ -209,7 +209,8 @@ UI text never uses Comfortaa.
   version, then clears the record once; the notice also appears on Trim above the command row, where the
   video gives up the height like the update banner, so a context-menu launch shows it too. If the recorded
   version matches the running version, no message is shown: the record stays while another window holds
-  the exclusive install lock and is cleared as stale only when no install is pending), or the error
+  the exclusive install lock, and stale cleanup takes a shared activity lock so an installer's
+  exclusive lock prevents it while encoder shared locks do not), or the error
   InfoBar `Couldn't install the update`. Choosing a video clears either one.
 
 ---

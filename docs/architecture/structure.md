@@ -45,9 +45,9 @@ native/
     │   ├── src/lib.rs
     │   │   ├── constants / Encoder / TrimRange / CoreError
     │   │   ├── calculate_video_bitrate, format_duration
-    │   │   ├── parse_ffmpeg_time, parse_duration_line, parse_video_resolution
+    │   │   ├── parse_ffmpeg_time, parse_duration_line, parse_video_resolution (FFmpeg-selected stream)
     │   │   ├── find_ffmpeg / find_ffmpeg_beside / probe_binary
-    │   │   ├── get_video_info / get_video_duration (ffmpeg -i metadata, no ffprobe)
+    │   │   ├── get_video_info / get_video_duration (ffmpeg -i metadata, no ffprobe), available_cpus
     │   │   ├── detect_h264_encoder(_with) + cache + NVENC probe
     │   │   ├── build_ffmpeg_command(..., trim) -> CommandPlan (large-x264 caps above 1080p)
     │   │   ├── should_copy_source, default_output_path, load_default_output_dir / remember_output_dir, load_save_beside_video / remember_save_beside_video, TrimVolume, load_trim_volume / remember_trim_volume, copy_or_remux, remove_partial_output
@@ -84,9 +84,12 @@ native/
 - **Worker events**: `Progress(u32)`, `Done { output, size_mb }`, `NeedsConfirm { duration, command, output }`,
   `Cancelled`, `Failed { kind, details }`.
 - **Probe / command**: `get_video_info` reads duration and resolution from the single
-  `ffmpeg -hide_banner -i` probe; GUI and CLI pass `resolution` in `EncodeOptions`, and
-  `build_ffmpeg_command` adds `-threads 8` before `-i` and `-threads 12 -rc-lookahead 8` after
-  `-b:v` only for x264 above 1920×1080 (1080p and NVENC commands unchanged).
+  `ffmpeg -hide_banner -i` probe (only input-section `Stream #` video lines, skipping
+  `(attached pic)`, scored by pixel count plus the 5,000,000 default-disposition bonus like FFmpeg
+  9.1 `map_auto_video`); GUI and CLI pass `resolution` and `available_cpus()` in `EncodeOptions`,
+  and `build_ffmpeg_command` adds `-rc-lookahead 8` always plus `-threads 8`/`-threads 12` only
+  when FFmpeg/x264 automatic thread counts are higher for x264 above 1920×1080 (unknown CPU count
+  omits both thread flags; 1080p and NVENC commands unchanged).
 - **Trim**: `OpenTrim` spawns `trim_prepare_worker` (probe, then `Player::open`). `Player` runs
   `Windows.Media.Playback.MediaPlayer` in frame-server mode; its events arrive on worker threads and
   copy each frame into a swap chain (behind a mutex) shown by a `SwapChainPanel`. A 33 ms `TrimTick`
@@ -121,8 +124,8 @@ native/
   windows compress at once while an install excludes compression and another install. Closing the
   handle releases the lock, including after a crash; if the file cannot be opened, encoding
   continues and `Install update` shows `Couldn't install the update` / `Couldn't access the app
-  data folder. Reinstall BornCompress.` in the update banner, keeping the update available for
-  retry; `ActivityLockError::Busy` keeps the busy InfoBar instead. `context.run_window` then runs
+  data folder. Try again.` in the update banner, keeping the update available for retry;
+  `ActivityLockError::Busy` keeps the busy InfoBar instead. `context.run_window` then runs
   on the UI thread:
   `IInitializeWithWindow`, records `store_update_version` in settings, calls
   `RegisterApplicationRestart("--updated", RESTART_NO_CRASH | RESTART_NO_HANG)` immediately before
@@ -140,7 +143,8 @@ native/
   when the recorded pre-update version exists and differs from `APP_VERSION`, then clears the
   record once (the notice also renders on Trim above the command row); a matching version shows
   no message, keeps the record while another window holds the exclusive install lock, and clears
-  it as stale only when no install lock is held. Settings access serializes through
+  it as stale only while holding a shared activity lock (encoders' shared locks coexist;
+  an installer's exclusive lock prevents cleanup). Settings access serializes through
   `settings.lock`; failed/cancelled installs clear the record while still holding the install
   lock. `--updated` is still accepted. `Canceled` unregisters restart/clears the recorded
   version and returns to `StoreAvailable`; failure states unregister/clear, show per-state messages
