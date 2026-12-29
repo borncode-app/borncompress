@@ -33,9 +33,9 @@ Download [`BornCompress-Setup.msi`](https://github.com/borncode-app/borncompress
 and open it. It installs to `C:\Program Files\BornCompress` (Windows asks for administrator permission
 once), includes FFmpeg, and adds the right-click command.
 
-The 1.6.0 installer is 24.82 MiB (26,030,080 bytes), down from 49.44 MiB (51,843,072 bytes) for
+The 1.6.0 installer is 24.84 MiB (26,046,464 bytes), down from 49.44 MiB (51,843,072 bytes) for
 1.5.15, because the bundled FFmpeg is now the lean GPL v2+ build (19.02 MiB instead of about
-105.5 MiB). The Microsoft Store package is 30.64 MiB (32,131,041 bytes). The installer and Store
+105.5 MiB). The Microsoft Store package is 30.64 MiB (32,131,245 bytes). The installer and Store
 package include FFmpeg's GPL v2+ notices; the matching corresponding source is published with the
 release.
 

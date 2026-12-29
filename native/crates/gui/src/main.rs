@@ -1438,7 +1438,10 @@ impl CompressApp {
         self.store_operation = None;
         store_update::unregister_restart();
         let _ = clear_store_update_version();
-        self.activity_lock = None;
+        // A compression that is still running keeps its lock until the worker ends.
+        if !self.working() {
+            self.activity_lock = None;
+        }
         self.update = Some(UpdateState::Failed(UpdateFailure::store_finish(finish)));
     }
 
@@ -1454,21 +1457,23 @@ impl CompressApp {
                 if !outcome.accepted {
                     return;
                 }
-                self.activity_lock = None;
                 self.store_operation = None;
                 self.store_update = None;
                 self.update = None;
                 if outcome.close_window {
+                    self.activity_lock = None;
                     let _ = context.close_window();
                 }
             }
             StoreUpdateFinish::Canceled => {
-                let outcome =
-                    store_flow(self.store_phase(), StoreFlowEvent::Canceled, self.working());
+                let working = self.working();
+                let outcome = store_flow(self.store_phase(), StoreFlowEvent::Canceled, working);
                 if !outcome.accepted {
                     return;
                 }
-                self.activity_lock = None;
+                if !working {
+                    self.activity_lock = None;
+                }
                 self.store_operation = None;
                 store_update::unregister_restart();
                 let _ = clear_store_update_version();

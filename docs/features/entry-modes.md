@@ -156,7 +156,8 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
   A second instance trying to encode while the first is installing (or installing while the first
   encodes) gets the busy InfoBar `BornCompress is busy` / `Try again when the other window finishes.`.
   The lock is released when encoding ends/cancels/fails, when the over-5-minute dialog replaces
-  `Screen::Working`, and when the Store install ends.
+  `Screen::Working`, and when the Store install ends while not working; if the update finishes
+  while compression is still running, the lock stays held until encoding ends.
 - Outcomes: `Completed` closes the window only when not `Screen::Working` (an update finishing
   during compression lets the encode finish; the window stays open); if Windows closes the app to
   install an update that needs a restart, it reopens the updated app with `--updated`. The Store
