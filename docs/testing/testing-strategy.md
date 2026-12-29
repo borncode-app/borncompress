@@ -148,12 +148,15 @@ runs `cargo test --workspace --manifest-path native\Cargo.toml`, stages the app,
 the Store MSIX (`installer\build-store.ps1` + `test-store.ps1`), generates `latest.json`, attests the
 MSI and uploads the build artifacts. `store_submit` installs the pinned Microsoft Store CLI action,
 configures credentials, runs `scripts\publish-store.ps1` and submits before GitHub. The script reads
-the MSIX version, reports the pending submission's status via `msstore apps get` +
-`msstore submission get`, exits 0 without submitting only when that exact package version is already
-committed/in certification or published, stops on other pending versions or drafts (a person may
-delete an uncommitted or `CommitFailed` draft by hand in Partner Center after checking it; automation
-never deletes) and lets `msstore publish` run only after those checks; it is not a hard duplicate
-guarantee against concurrent Partner Center actions. `publish` re-verifies the source bundle and
+the MSIX version and leaf file name, reports the pending submission's status and package entries
+(file name, `FileStatus`, version) via `msstore apps get` + `msstore submission get`, ignores
+`PendingDelete` entries, and exits 0 without submitting only when a committed pending or
+last-published submission has a remaining package matching the local version or, when its version
+is blank, the exact leaf file name `BornCompress-<version>-x64.msix`. It stops on other pending
+versions or drafts, and uncommitted or failed submissions never skip even if a package matches (a
+person may delete an uncommitted or `CommitFailed` draft by hand in Partner Center after checking
+it; automation never deletes). It lets `msstore publish` run only after those checks and is not a
+hard duplicate guarantee against concurrent Partner Center actions. `publish` re-verifies the source bundle and
 MSI/latest.json consistency, then runs draft-first `scripts\publish-release.ps1` (which refuses
 published tags and verifies all three assets before and after publishing). Store certification
 continues after the workflow succeeds. GitHub Actions run `52409009121` passed the lean build, smoke

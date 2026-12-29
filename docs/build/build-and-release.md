@@ -273,21 +273,32 @@ the stock GPL v3 FFmpeg build; the lean pipeline below takes effect from the nex
    `cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0` (`v1.4`) with CLI `v0.4.5`, and calls
    `msstore reconfigure` in a step that alone receives the four Store secrets as environment
    variables. It then runs `scripts\publish-store.ps1` for product `9PMWXT7BL0XF`:
-   - The script reads the package version from the MSIX `AppxManifest.xml`, then calls
-     `msstore apps get 9PMWXT7BL0XF` and, when a pending or last published submission exists,
-     `msstore submission get 9PMWXT7BL0XF` to read its `Status` and `ApplicationPackages[].Version`.
-     It reports the submission status and streams CLI progress while capturing output.
+   - The script reads the package version from the MSIX `AppxManifest.xml` and the package's leaf
+     file name from its path, then calls `msstore apps get 9PMWXT7BL0XF` and, when a pending or
+     last published submission exists, `msstore submission get 9PMWXT7BL0XF` to read its `Status`
+     and each `ApplicationPackages[]` entry's `Version`, `FileName` and `FileStatus`. It reports
+     the submission status and package summary (file name, `FileStatus` and version) and streams
+     CLI progress while capturing output without echoing the JSON (which contains a SAS
+     `FileUploadUrl`).
+   - Package matching ignores entries with `FileStatus` `PendingDelete`. When CLI `v0.4.5`
+     `msstore publish` updates an existing submission, it marks the old package `PendingDelete`
+     and adds the new package as `PendingUpload` with a blank version and `FileName` set to the
+     local file's leaf name. A remaining package matches when its `Version` equals the local
+     package version, or, when its `Version` is blank, when its leaf `FileName` equals the
+     submitted package's leaf file name (`BornCompress-<version>-x64.msix`).
    - If a pending submission is already in a committed state (`CommitStarted`, `PreProcessing`,
-     `Certification`, `PendingPublication`, `Publishing`, `Published` or `Release`) and every
-     package version in it equals the local package version, the script exits 0 without calling
-     `msstore publish`. The same check against the last published submission skips an already
-     published package version. This makes rerunning a failed job after the Store accepted the
-     package idempotent for that exact version.
-   - If a pending submission has a committed status but another package version, the script stops
-     with the status and versions reported. A pending uncommitted draft (`PendingCommit`/`Draft`)
-     or `CommitFailed` also stops with its status (and errors); a person may review it in Partner
-     Center and delete an uncommitted or `CommitFailed` draft by hand, but automation never
-     deletes or replaces a submission. Submissions in certification are left untouched.
+     `Certification`, `PendingPublication`, `Publishing`, `Published` or `Release`) and any
+     remaining package matches the local package, the script exits 0 without calling
+     `msstore publish`. The same matching rule against the last published submission skips an
+     already published package, including when that submission also lists older packages. This
+     makes rerunning a failed job after the Store accepted the package idempotent for that
+     package. Uncommitted and failed submissions never skip, even if a package matches.
+   - If a pending submission has a committed status but no remaining package matches, the script
+     stops with the status and package summary (file name, `FileStatus` and version) reported. A
+     pending uncommitted draft (`PendingCommit`/`Draft`) or `CommitFailed` also stops with its
+     status (and errors); a person may review it in Partner Center and delete an uncommitted or
+     `CommitFailed` draft by hand, but automation never deletes or replaces a submission.
+     Submissions in certification are left untouched.
    - CLI `v0.4.5` `msstore publish` would automatically delete an existing pending submission when
      a last-published submission exists, so it runs only after these checks. The check is not a hard
      guarantee against a concurrent Partner Center action between the check and submission.
@@ -345,34 +356,47 @@ git push origin main --tags
   and handled the same way: review it in Partner Center, then a person may delete the failed draft by
   hand and rerun. Automation never deletes a submission.
 - **Previous Store version still in certification:** `publish-store.ps1` reports the pending
-  submission's status and package version and stops when it is a different version; the GitHub
-  release job does not run. Leave the in-certification submission untouched, wait for Partner Center
-  to finish certification and clear the pending submission, then use **Re-run failed jobs**. Never
-  delete a submission that is in certification.
+  submission's status and package summary and stops when no remaining package matches the local
+  package (for example, only the previous version is left); the GitHub release job does not run.
+  Leave the in-certification submission untouched, wait for Partner Center to finish certification
+  and clear the pending submission, then use **Re-run failed jobs**. Never delete a submission that
+  is in certification.
 - **Store committed but the Store job reported failure:** check Partner Center before retrying. If
-  the pending submission (or last published submission) has this exact package version in a
-  committed state (`CommitStarted`, `PreProcessing`, `Certification`, `PendingPublication`,
-  `Publishing`, `Published` or `Release`), **Re-run failed jobs** runs `store_submit` again;
-  `publish-store.ps1` sees the matching version and exits 0 without submitting, then `publish`
-  continues. This idempotency covers the case where the Store accepted the package but the job died
-  before exiting. If the script reports a different version, a draft or `CommitFailed`, handle that
-  state as above instead of retrying blindly. If the script cannot read the submission, download the
-  run artifacts and run `scripts\publish-release.ps1` locally with `GH_TOKEN`, or rerun only the
-  GitHub `publish` job (`gh run view <run-id> --json jobs --jq '.jobs[] | [.name, .databaseId] |
-  @tsv'`, then `gh run rerun --job <publish-database-id>`).
+  the pending submission (or last published submission) has a committed state (`CommitStarted`,
+  `PreProcessing`, `Certification`, `PendingPublication`, `Publishing`, `Published` or `Release`)
+  and a remaining package matching the local package (this exact version, or a blank version with
+  leaf file name `BornCompress-<version>-x64.msix`; `PendingDelete` entries are ignored), the Store
+  accepted the package. First download the run's `release-msi`, `release-latest-json` and
+  `lean-ffmpeg-source` artifacts and finish the GitHub release by running
+  `scripts\publish-release.ps1` locally with `GH_TOKEN`; rerunning only the GitHub `publish` job
+  (`gh run view <run-id> --json jobs --jq '.jobs[] | [.name, .databaseId] | @tsv'`, then
+  `gh run rerun --job <publish-database-id>`) may be skipped by GitHub because `store_submit` failed
+  and is unproven. Alternatively, **Re-run failed jobs** runs `store_submit` again;
+  `publish-store.ps1` sees the matching committed package and exits 0 without submitting, then
+  `publish` continues. This idempotency covers the case where the Store accepted the package but the
+  job died before exiting. If the script reports a different version by mistake, a person must
+  confirm the actual version in Partner Center first; after confirming it, the same local
+  `scripts\publish-release.ps1` route can finish the GitHub release without resubmitting. If the
+  pending submission is actually a different version, a draft or `CommitFailed`, handle that state
+  as above instead of retrying blindly.
 - **Store committed but GitHub publishing failed:** `store_submit` already succeeded, so **Re-run
-  failed jobs** reruns only `publish`; it does not submit to the Store again.
+  failed jobs** reruns only `publish`; it does not submit to the Store again. You can also download
+  the run artifacts and run `scripts\publish-release.ps1` locally with `GH_TOKEN`.
   `scripts\publish-release.ps1` resumes a leftover draft or refuses an already-published tag.
   Finish this GitHub publish before Store certification ends: the Store package's
   `FFmpeg-notice.txt` points at `releases/download/v<version>/BornCompress-FFmpeg-source.zip`, so
   delaying past certification would leave a broken corresponding-source link until the release
   appears.
-- **Store certification fails after the workflow succeeds:** the GitHub release already exists and is
-  not modified. Fix the issue, bump the patch version, record it, and tag a new version. Never reuse or
-  overwrite a published tag.
-- **Do not use Re-run all jobs:** the intended retry is **Re-run failed jobs**. The same-version
-  committed check avoids resubmitting a package already accepted for this release, but it is not a
-  hard guarantee against concurrent Partner Center actions and never replaces or deletes a pending
+- **Store certification fails after the workflow succeeds:** the GitHub release already exists and
+  is not modified. If the failed or canceled submission is still pending in Partner Center
+  (`PreProcessingFailed`, `PublishFailed`, `ReleaseFailed`, `Canceled`, `CommitFailed` or an
+  uncommitted draft), a person must review and clear/delete it in Partner Center before tagging a
+  new version; `publish-store.ps1` stops on it and automation never deletes it. After clearing it,
+  fix the issue, bump the patch version, record it, and tag a new version. Never reuse or overwrite
+  a published tag.
+- **Do not use Re-run all jobs:** the intended retry is **Re-run failed jobs**. The committed
+  package-match check avoids resubmitting a package already accepted for this release, but it is not
+  a hard guarantee against concurrent Partner Center actions and never replaces or deletes a pending
   submission; re-running all jobs also rebuilds everything unnecessarily.
 
 ## Lean FFmpeg release and corresponding source
@@ -442,11 +466,12 @@ package source versions differ from the `make-source-bundle.py` pins; keep the c
 
 - **Temporary outage (GitHub Actions or network):** re-run the failed jobs of the same workflow run
   (`gh run rerun <run-id> --failed` or **Re-run failed jobs** in GitHub). The Store job stays before
-  the GitHub release; `publish-store.ps1` reports pending submission status and skips only the exact
-  package version already committed/in certification or published (it never deletes or replaces a
-  submission and has a check-then-submit race window), while the publish script resumes a leftover
-  draft or refuses to touch an already published release. Do not delete the tag or create a second
-  release; see **Store and GitHub failure recovery** above.
+  the GitHub release; `publish-store.ps1` reports pending submission status and package entries and
+  skips only when a committed pending or last-published submission has a non-`PendingDelete` package
+  matching the local version (or a blank version's leaf file name); it never deletes or replaces a
+  submission and has a check-then-submit race window. The publish script resumes a leftover draft or
+  refuses to touch an already published release. Do not delete the tag or create a second release;
+  see **Store and GitHub failure recovery** above.
 - **Long outage (build container or upstream sources unavailable):** only possible once a lean
   release exists, so not for `1.5.15`. Reuse `ffmpeg.exe` and `BornCompress-FFmpeg-source.zip` from
   the last good lean release with pinned SHA-256 hashes:

@@ -122,7 +122,7 @@ native/
 | `installer/build-store.ps1`, `installer/test-store.ps1` | Full Store MSIX (separate identity/COM class, lean notices and source pointer); validates package and packaged `ffmpeg.exe` |
 | `.github/workflows/lean-ffmpeg.yml` | Reusable/manual lean FFmpeg build + source bundle; clean-build notice check; test job smoke-tests `ffmpeg.exe` |
 | `.github/workflows/release.yml` | Tag `v*` -> secret/version gate, lean FFmpeg workflow, verifies artifacts, tests, builds MSI + Store MSIX, submits Store first, then draft-first GitHub Release |
-| `scripts/publish-store.ps1` | Reads package version, reports pending submission status, skips an exact package version already committed/in certification or published, refuses other pending/failed drafts without deleting or certifying, submits the MSIX with the pinned CLI and waits only for commit processing |
+| `scripts/publish-store.ps1` | Reads package version and leaf file name, reports pending submission status and package entries (file name, `FileStatus`, version), ignores `PendingDelete` entries, skips a committed pending or last-published submission that has a remaining package matching the version or blank-version leaf file name, stops on other pending/draft/failed states without deleting anything, submits the MSIX with the pinned CLI, and waits only for commit processing (not certification) |
 | `scripts/publish-release.ps1` | Refuses published tags, resumes drafts, uploads + verifies all three assets, publishes, verifies published assets |
 | `shell_extension/` | C++ `IExplorerCommand` DLL + sparse MSIX packaging |
 
