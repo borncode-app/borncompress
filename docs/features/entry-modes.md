@@ -172,8 +172,9 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
   encodes, gets the busy message `BornCompress is busy` / `Try again when the other window
   finishes.`. For `Install update` it appears in the update banner and the pending update is kept
   so the user can retry; on the Trim screen, where there is no separate error area, the same busy
-  InfoBar appears inside the update banner. The exclusive install lock is released when the
-  install ends; the shared encoding lock stays for as long as that encoding runs.
+  InfoBar appears inside the update banner. The exclusive install lock is released after a
+  cancelled or failed install once the record is cleared; after a completed install it stays held
+  until the window closes. The shared encoding lock stays for as long as that encoding runs.
 - Outcomes: `Completed` closes the window only when not `Screen::Working` (an update finishing
   during compression lets the encode finish; the window stays open); the exclusive install lock
   stays held by that window until it closes so another window of the old version cannot treat the
