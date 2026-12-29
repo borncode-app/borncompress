@@ -1,5 +1,8 @@
 BornCompress 1.6.0
 
-- Smaller download: FFmpeg is now a lean build (~19 MB instead of ~105 MB), under GPL v2 or later.
+- Smaller download: the Microsoft Store package is now about 31 MB instead of about 62 MB. The bundled FFmpeg now includes only what BornCompress needs (about 19 MB instead of about 105 MB). Compressing works the same as before.
+- From this version on, the app tells you when a new version is ready in the Store and can install it.
 - New BornCompress logo and wordmark.
-- Microsoft Store builds check for updates in the Store at launch. When a newer Store version is available, Update available appears with Install update and Later; installs show Downloading update and Installing update progress with a Cancel button. The notice will prompt you when the next Store release is available.
+- The app includes the FFmpeg license notices, and the matching source code is published with this release.
+
+BornCompress is MIT licensed. BornCompress includes FFmpeg as a separate program under the GNU General Public License.
