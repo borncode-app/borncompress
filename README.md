@@ -12,8 +12,6 @@
 <a href="https://apps.microsoft.com/detail/9PMWXT7BL0XF"><img src="https://get.microsoft.com/images/en-us%20dark.svg" width="205" height="56" alt="Get it from Microsoft Store"></a>
 <a href="https://github.com/borncode-app/borncompress/releases/latest/download/BornCompress-Setup.msi"><img src="assets/brand/borncompress-msi-download.svg" width="205" height="56" alt="Download BornCompress-Setup.msi for Windows"></a>
 
-The Microsoft Store version updates through the Store. The .msi version also includes the command-line tool and updates from GitHub.
-
 [Features](#features) · [What's new](#whats-new-in-160) · [Install](#install) · [Use](#use) · [Updates](#updates) · [Command line](#command-line) · [Build](#build)
 
 <img src="docs/demo/app-compress.gif" width="760" alt="Compressing a 35.9 second holiday clip in BornCompress: the 538.3 MB video is trimmed to 30 seconds and compressed to a 17.82 MB file ready to share.">
@@ -200,7 +198,7 @@ The app follows the Windows theme.
 
 ### Microsoft Store
 
-The Microsoft Store version updates through the Store. It checks for an update when it opens and can install it from the app; the update notice in 1.6.0 first helps when the next Store version is available. It does not check GitHub.
+The app checks the Store for an update when it opens and can install it.
 
 ### .msi version
 
