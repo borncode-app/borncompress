@@ -1,7 +1,9 @@
 param(
     [Parameter(Mandatory = $true)][string]$ProductId,
     [Parameter(Mandatory = $true)][string]$Package,
-    [long]$UploadTimeoutSeconds = 300
+    [long]$UploadTimeoutSeconds = 300,
+    [Alias('PollIntervalSeconds')][double]$CommitPollIntervalSeconds = 30,
+    [Alias('PollLimitSeconds')][double]$CommitPollLimitSeconds = 600
 )
 
 # Submits a Store package without replacing or deleting a pending submission.
@@ -10,18 +12,23 @@ param(
 # - PendingDelete package entries are ignored (msstore publish marks the old package
 #   PendingDelete when updating a submission and adds the new package with a blank version
 #   and FileName set to the local file's leaf name);
-# - a committed submission (commit/pre-processing/certification/publishing/published)
-#   already containing the local package exits 0 without submitting, so a failed release
-#   job can be rerun; a matching committed last-published submission exits 0 the same way;
+# - an accepted submission (PreProcessing/Certification/PendingPublication/Publishing/
+#   Published/Release) already containing the local package exits 0 without submitting, so
+#   a failed release job can be rerun; a matching accepted last-published submission exits
+#   0 the same way;
+# - a matching pending submission still in CommitStarted is polled every
+#   CommitPollIntervalSeconds (default 30) up to CommitPollLimitSeconds (default 600):
+#   accepted status skips, CommitFailed/other status stops, and CommitStarted at the limit
+#   stops with a re-run-in-a-few-minutes message; a non-matching CommitStarted stops at once;
 # - a non-PendingDelete package matches when its Version equals the local package version,
 #   or, when its Version is blank, when its leaf FileName equals the submitted package's
 #   leaf file name;
-# - uncommitted drafts, failed submissions, or a committed submission without a matching
+# - uncommitted drafts, failed submissions, or an accepted submission without a matching
 #   package stop with their status reported (a person may review/delete a draft in Partner
 #   Center);
 # - uncommitted and failed submissions never skip, even if a package matches.
-# publish waits for commit processing (CommitStarted) to finish, then returns; it does
-# not wait for certification.
+# msstore publish waits for commit processing to start, then returns; it does not wait for
+# certification.
 # Store credentials are configured by the caller; this script never receives them.
 
 $ErrorActionPreference = 'Stop'
@@ -34,6 +41,8 @@ if ([string]::IsNullOrWhiteSpace($Package)) { throw 'Package is required' }
 if ($UploadTimeoutSeconds -lt 100 -or $UploadTimeoutSeconds -gt 100000) {
     throw 'UploadTimeoutSeconds must be between 100 and 100000'
 }
+if ($CommitPollIntervalSeconds -lt 0) { throw 'CommitPollIntervalSeconds must be zero or positive' }
+if ($CommitPollLimitSeconds -lt 0) { throw 'CommitPollLimitSeconds must be zero or positive' }
 $resolvedPackage = (Resolve-Path -LiteralPath $Package -ErrorAction Stop).Path
 if (-not (Test-Path -LiteralPath $resolvedPackage -PathType Leaf)) {
     throw "Store package is not a file: $Package"
@@ -308,9 +317,9 @@ function Get-SubmissionErrors {
     return " Errors: $($parts -join '; ')"
 }
 
-function Test-CommittedStatus {
+function Test-AcceptedStatus {
     param([string]$Status)
-    return (@('CommitStarted', 'PreProcessing', 'Certification', 'PendingPublication', 'Publishing', 'Published', 'Release') -contains $Status)
+    return (@('PreProcessing', 'Certification', 'PendingPublication', 'Publishing', 'Published', 'Release') -contains $Status)
 }
 
 function Test-PackageMatch {
@@ -360,7 +369,27 @@ if (-not [string]::IsNullOrWhiteSpace($pendingId)) {
     $summary = Get-SubmissionSummary -Submission $submission
     Write-Host "Pending Store $summary; local package is $packageFileName (version $packageVersion)"
 
-    if (Test-CommittedStatus -Status $submission.Status) {
+    if ($submission.Status -eq 'CommitStarted') {
+        if (-not (Test-PackageMatch -Submission $submission -PackageVersion $packageVersion -PackageFileName $packageFileName)) {
+            $packages = Get-PackageSummary -Packages $submission.Packages
+            throw "Microsoft Store pending submission $($submission.Id) is CommitStarted with packages [$packages], which do not match local package $packageFileName (version $packageVersion). Refusing to submit over or replace it; check Partner Center and wait for it to finish."
+        }
+        Write-Host "Microsoft Store pending submission $($submission.Id) is CommitStarted; polling every $CommitPollIntervalSeconds seconds for up to $CommitPollLimitSeconds seconds."
+        $commitPollTimer = [Diagnostics.Stopwatch]::StartNew()
+        while ($submission.Status -eq 'CommitStarted') {
+            $remainingMs = ($CommitPollLimitSeconds * 1000.0) - $commitPollTimer.Elapsed.TotalMilliseconds
+            if ($remainingMs -le 0) {
+                throw "Microsoft Store pending submission $($submission.Id) is still CommitStarted after polling for $CommitPollLimitSeconds seconds. Re-run in a few minutes."
+            }
+            $sleepMs = [int][Math]::Min([Math]::Max(1.0, $CommitPollIntervalSeconds * 1000.0), $remainingMs)
+            if ($sleepMs -gt 0) { Start-Sleep -Milliseconds $sleepMs }
+            $submission = Get-StoreSubmission -Id $ProductId -ExpectedId $pendingId -Context 'pending'
+            $summary = Get-SubmissionSummary -Submission $submission
+            Write-Host "Pending Store $summary; local package is $packageFileName (version $packageVersion)"
+        }
+    }
+
+    if (Test-AcceptedStatus -Status $submission.Status) {
         if (Test-PackageMatch -Submission $submission -PackageVersion $packageVersion -PackageFileName $packageFileName) {
             Write-Host "Microsoft Store pending submission already covers local package $packageFileName (version $packageVersion) with status $($submission.Status); skipping msstore publish."
             exit 0
@@ -386,7 +415,7 @@ if (-not [string]::IsNullOrWhiteSpace($lastPublishedId)) {
     Write-Host "No pending submission; checking last published submission $lastPublishedId"
     $lastSubmission = Get-StoreSubmission -Id $ProductId -ExpectedId $lastPublishedId -Context 'last published'
     Write-Host "Last published Store $(Get-SubmissionSummary -Submission $lastSubmission)"
-    if ((Test-CommittedStatus -Status $lastSubmission.Status) -and (Test-PackageMatch -Submission $lastSubmission -PackageVersion $packageVersion -PackageFileName $packageFileName)) {
+    if ((Test-AcceptedStatus -Status $lastSubmission.Status) -and (Test-PackageMatch -Submission $lastSubmission -PackageVersion $packageVersion -PackageFileName $packageFileName)) {
         Write-Host "Microsoft Store last published submission already covers local package $packageFileName (version $packageVersion) with status $($lastSubmission.Status); skipping msstore publish."
         exit 0
     }
