@@ -3,6 +3,8 @@
 mod clipboard;
 mod close_guard;
 mod player;
+#[cfg(feature = "store")]
+mod store_update;
 mod trim;
 
 use std::ffi::OsStr;
@@ -14,15 +16,22 @@ use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
 
+#[cfg(feature = "store")]
+use borncompress_core::StoreUpdateFinish;
+#[cfg(not(feature = "store"))]
+use borncompress_core::UPDATE_FAILED_ARG;
 use borncompress_core::{
     CancelFlag, CoreError, EncodeJob, EncodeOptions, MAX_WARN_DURATION_SECONDS, RunOutcome,
-    TrimRange, TrimVolume, UPDATE_FAILED_ARG, UPDATE_REPO, UPDATED_ARG, UpdateInfo,
-    check_for_update, copy_or_remux, default_output_path, detect_h264_encoder, download_update,
-    env_flag, extract_frame, fetch_repo_stars, find_ffmpeg, format_count, format_duration,
-    free_output_path, get_video_duration, install_update, load_default_output_dir, load_repo_stars,
-    load_save_beside_video, load_trim_volume, remember_output_dir, remember_repo_stars,
-    remember_save_beside_video, remember_trim_volume, remove_partial_output, same_file_path,
-    should_copy_source,
+    TrimRange, TrimVolume, UPDATE_REPO, UPDATED_ARG, copy_or_remux, default_output_path,
+    detect_h264_encoder, env_flag, extract_frame, find_ffmpeg, format_count, format_duration,
+    free_output_path, get_video_duration, load_default_output_dir, load_save_beside_video,
+    load_trim_volume, may_start_update, remember_output_dir, remember_save_beside_video,
+    remember_trim_volume, remove_partial_output, same_file_path, should_copy_source,
+};
+#[cfg(not(feature = "store"))]
+use borncompress_core::{
+    UpdateInfo, check_for_update, download_update, fetch_repo_stars, install_update,
+    load_repo_stars, remember_repo_stars,
 };
 use windows_pickers::{OpenFilePicker, SaveFilePicker};
 use windows_reactor::*;
@@ -70,6 +79,7 @@ struct Startup {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum UpdateOutcome {
     Installed,
+    #[cfg(not(feature = "store"))]
     Failed(i32),
 }
 
@@ -93,10 +103,39 @@ enum Screen {
 }
 
 #[derive(Clone)]
+struct UpdateFailure {
+    message: &'static str,
+    details: String,
+}
+
+impl UpdateFailure {
+    #[cfg(not(feature = "store"))]
+    fn github(details: String) -> Self {
+        Self {
+            message: "Check your connection, or download the installer from GitHub.",
+            details,
+        }
+    }
+
+    #[cfg(feature = "store")]
+    fn store(details: String) -> Self {
+        Self {
+            message: "Check your connection, or update from the Microsoft Store.",
+            details,
+        }
+    }
+}
+
+#[derive(Clone)]
 enum UpdateState {
+    #[cfg(not(feature = "store"))]
     Available(UpdateInfo),
-    Downloading { percent: u32 },
-    Failed(String),
+    #[cfg(feature = "store")]
+    StoreAvailable,
+    Downloading {
+        percent: u32,
+    },
+    Failed(UpdateFailure),
 }
 
 #[derive(Clone)]
@@ -115,6 +154,7 @@ impl UiError {
         }
     }
 
+    #[cfg(not(feature = "store"))]
     fn update_failed(code: i32) -> Self {
         Self {
             title: "Couldn't install the update".to_string(),
@@ -241,14 +281,23 @@ enum Message {
     TrimApply,
     TrimCancel,
     // Update
+    #[cfg(not(feature = "store"))]
     UpdateFound(UpdateInfo),
+    #[cfg(feature = "store")]
+    StoreUpdateFound(store_update::StoreUpdate),
     InstallUpdate,
+    #[cfg(feature = "store")]
+    StoreUpdateStarted(Result<(), String>),
+    #[cfg(feature = "store")]
+    StoreUpdateFinished(StoreUpdateFinish),
     DismissUpdate,
     DismissUpdated,
+    #[cfg(not(feature = "store"))]
     StarsLoaded(u64),
     OpenRepo,
     OpenFeedback,
     UpdateProgress(u32),
+    #[cfg(not(feature = "store"))]
     UpdateDownloaded(Result<PathBuf, String>),
 }
 
@@ -280,6 +329,8 @@ struct CompressApp {
     cancel_flag: Option<CancelFlag>,
     worker: Option<thread::JoinHandle<()>>,
     update: Option<UpdateState>,
+    #[cfg(feature = "store")]
+    store_update: Option<store_update::StoreUpdate>,
     /// Reopened by a finished update.
     updated: bool,
     stars: Option<u64>,
@@ -292,10 +343,14 @@ impl Component for CompressApp {
 
     fn create(input: &Startup, context: &ComponentContext<Self>) -> Self {
         let tools = find_ffmpeg();
+        #[cfg(not(feature = "store"))]
         let (stars, stars_fresh) = load_repo_stars();
+        #[cfg(feature = "store")]
+        let stars: Option<u64> = None;
         let mut app = Self {
             error: match input.update {
                 _ if tools.is_none() => Some(UiError::ffmpeg_missing()),
+                #[cfg(not(feature = "store"))]
                 Some(UpdateOutcome::Failed(code)) => Some(UiError::update_failed(code)),
                 _ => None,
             },
@@ -321,6 +376,8 @@ impl Component for CompressApp {
             cancel_flag: None,
             worker: None,
             update: None,
+            #[cfg(feature = "store")]
+            store_update: None,
             updated: input.update == Some(UpdateOutcome::Installed),
             stars,
             drag_active: false,
@@ -330,26 +387,45 @@ impl Component for CompressApp {
             app.open_trim(context);
         }
 
-        // Store builds leave updates to Windows and skip network requests at startup.
-        if cfg!(feature = "store") {
-            return app;
+        #[cfg(feature = "store")]
+        {
+            #[cfg(debug_assertions)]
+            if let Some(update) = store_update::simulated() {
+                app.store_update = Some(update);
+                app.update = Some(UpdateState::StoreAvailable);
+                return app;
+            }
+            let completion = context.completion();
+            let _ = context.run_window(move |window| {
+                let hwnd = window.as_raw() as usize;
+                thread::spawn(move || {
+                    if let Some(update) = store_update::check_for_update(hwnd) {
+                        let _ = completion.complete(Message::StoreUpdateFound(update));
+                    }
+                });
+                Message::WindowReady
+            });
+            app
         }
-        let completion = context.completion();
-        if !stars_fresh {
+        #[cfg(not(feature = "store"))]
+        {
+            let completion = context.completion();
+            if !stars_fresh {
+                thread::spawn(move || {
+                    if let Some(stars) = fetch_repo_stars() {
+                        let _ = completion.complete(Message::StarsLoaded(stars));
+                    }
+                });
+            }
+            let completion = context.completion();
+            let current = APP_VERSION.to_string();
             thread::spawn(move || {
-                if let Some(stars) = fetch_repo_stars() {
-                    let _ = completion.complete(Message::StarsLoaded(stars));
+                if let Some(info) = check_for_update(&current) {
+                    let _ = completion.complete(Message::UpdateFound(info));
                 }
             });
+            app
         }
-        let completion = context.completion();
-        let current = APP_VERSION.to_string();
-        thread::spawn(move || {
-            if let Some(info) = check_for_update(&current) {
-                let _ = completion.complete(Message::UpdateFound(info));
-            }
-        });
-        app
     }
 
     fn update(&mut self, message: Message, context: &ComponentContext<Self>) {
@@ -689,13 +765,54 @@ impl Component for CompressApp {
             }
 
             // ---- Update -----------------------------------------------------
+            #[cfg(not(feature = "store"))]
             Message::UpdateFound(info) => {
                 if self.update.is_none() {
                     self.update = Some(UpdateState::Available(info));
                 }
             }
-            Message::DismissUpdate => self.update = None,
+            #[cfg(feature = "store")]
+            Message::StoreUpdateFound(update) => {
+                if self.update.is_none() {
+                    self.store_update = Some(update);
+                    self.update = Some(UpdateState::StoreAvailable);
+                }
+            }
+            #[cfg(feature = "store")]
+            Message::StoreUpdateStarted(result) => {
+                if let Err(error) = result
+                    && matches!(self.update, Some(UpdateState::Downloading { .. }))
+                {
+                    self.store_update = None;
+                    self.update = Some(UpdateState::Failed(UpdateFailure::store(error)));
+                }
+            }
+            #[cfg(feature = "store")]
+            Message::StoreUpdateFinished(finish) => match finish {
+                StoreUpdateFinish::Installed => {
+                    self.store_update = None;
+                    self.update = None;
+                    let _ = context.close_window();
+                }
+                StoreUpdateFinish::Canceled => {
+                    self.update = Some(UpdateState::StoreAvailable);
+                }
+                StoreUpdateFinish::Failed(failure) => {
+                    self.store_update = None;
+                    self.update = Some(UpdateState::Failed(UpdateFailure::store(
+                        failure.details().to_string(),
+                    )));
+                }
+            },
+            Message::DismissUpdate => {
+                self.update = None;
+                #[cfg(feature = "store")]
+                {
+                    self.store_update = None;
+                }
+            }
             Message::DismissUpdated => self.updated = false,
+            #[cfg(not(feature = "store"))]
             Message::StarsLoaded(stars) => {
                 self.stars = Some(stars);
                 let _ = remember_repo_stars(stars);
@@ -721,6 +838,10 @@ impl Component for CompressApp {
                 }
             }
             Message::InstallUpdate => {
+                if !may_start_update(matches!(self.screen, Screen::Working { .. })) {
+                    return;
+                }
+                #[cfg(not(feature = "store"))]
                 if let Some(UpdateState::Available(info)) = &self.update {
                     let info = info.clone();
                     self.error = None;
@@ -739,21 +860,43 @@ impl Component for CompressApp {
                             completion.complete(Message::UpdateDownloaded(result.map(|()| dest)));
                     });
                 }
+                #[cfg(feature = "store")]
+                if matches!(self.update, Some(UpdateState::StoreAvailable)) {
+                    let Some(pending) = self.store_update.clone() else {
+                        return;
+                    };
+                    self.error = None;
+                    self.updated = false;
+                    self.update = Some(UpdateState::Downloading { percent: 0 });
+                    let completion = context.completion();
+                    let queued = context.run_window(move |window| {
+                        let result = store_update::start(window.as_raw(), pending, completion);
+                        Message::StoreUpdateStarted(result)
+                    });
+                    if !queued {
+                        self.update = Some(UpdateState::Failed(UpdateFailure::store(
+                            "Couldn't start the update.".to_string(),
+                        )));
+                    }
+                }
             }
             Message::UpdateProgress(percent) => {
                 if let Some(UpdateState::Downloading { percent: current }) = &mut self.update {
                     *current = percent;
                 }
             }
+            #[cfg(not(feature = "store"))]
             Message::UpdateDownloaded(result) => match result {
                 Ok(path) => match launch_installer(&path) {
                     Ok(()) => {
                         self.update = None;
                         let _ = context.close_window();
                     }
-                    Err(error) => self.update = Some(UpdateState::Failed(error)),
+                    Err(error) => {
+                        self.update = Some(UpdateState::Failed(UpdateFailure::github(error)))
+                    }
                 },
-                Err(error) => self.update = Some(UpdateState::Failed(error)),
+                Err(error) => self.update = Some(UpdateState::Failed(UpdateFailure::github(error))),
             },
         }
     }
@@ -1204,34 +1347,16 @@ impl CompressApp {
 
     fn update_banner(&self, context: &mut ViewContext<Self>) -> Option<View> {
         match self.update.as_ref()? {
-            UpdateState::Available(info) => {
-                let text = TextBlock::new()
-                    .text(format!("Version {} is available", info.version))
-                    .font_size(14.0)
-                    .text_wrapping(TextWrapping::Wrap)
-                    .vertical_alignment(VerticalAlignment::Center)
-                    .grid_column(0);
-                let actions = StackPanel::new()
-                    .orientation(Orientation::Horizontal)
-                    .spacing(8.0)
-                    .grid_column(1)
-                    .children((
-                        Button::new()
-                            .content("Install update")
-                            .on_click(context.callback(|()| Message::InstallUpdate)),
-                        Button::new()
-                            .style(ButtonStyle::Subtle)
-                            .content("Later")
-                            .on_click(context.callback(|()| Message::DismissUpdate)),
-                    ));
-                Some(
-                    Grid::new()
-                        .columns([GridLength::STAR, GridLength::Auto])
-                        .column_spacing(12.0)
-                        .children((text, actions))
-                        .into(),
-                )
-            }
+            #[cfg(not(feature = "store"))]
+            UpdateState::Available(info) => Some(update_available_banner(
+                format!("Version {} is available", info.version),
+                context,
+            )),
+            #[cfg(feature = "store")]
+            UpdateState::StoreAvailable => Some(update_available_banner(
+                "Update available".to_string(),
+                context,
+            )),
             UpdateState::Downloading { percent } => {
                 let label = TextBlock::new()
                     .text(format!("Downloading update… {percent}%"))
@@ -1242,15 +1367,15 @@ impl CompressApp {
                     .value(f64::from(*percent));
                 Some(StackPanel::new().spacing(6.0).children((label, bar)).into())
             }
-            UpdateState::Failed(message) => {
+            UpdateState::Failed(failure) => {
                 let bar = InfoBar::new()
                     .is_open(true)
                     .severity(InfoBarSeverity::Error)
                     .title("Couldn't install the update")
-                    .message("Check your connection, or download the installer from GitHub.")
+                    .message(failure.message)
                     .is_closable(true)
                     .on_closed(context.callback(|()| Message::DismissUpdate));
-                if message.is_empty() {
+                if failure.details.is_empty() {
                     Some(bar.into())
                 } else {
                     let details = Expander::new()
@@ -1258,7 +1383,7 @@ impl CompressApp {
                         .is_expanded(false)
                         .content(
                             TextBlock::new()
-                                .text(message.clone())
+                                .text(failure.details.clone())
                                 .font_size(12.0)
                                 .opacity(0.78)
                                 .text_wrapping(TextWrapping::Wrap)
@@ -1501,6 +1626,33 @@ impl CompressApp {
         );
         StackPanel::new().spacing(14.0).children(items).into()
     }
+}
+
+fn update_available_banner(text: String, context: &mut ViewContext<CompressApp>) -> View {
+    let text = TextBlock::new()
+        .text(text)
+        .font_size(14.0)
+        .text_wrapping(TextWrapping::Wrap)
+        .vertical_alignment(VerticalAlignment::Center)
+        .grid_column(0);
+    let actions = StackPanel::new()
+        .orientation(Orientation::Horizontal)
+        .spacing(8.0)
+        .grid_column(1)
+        .children((
+            Button::new()
+                .content("Install update")
+                .on_click(context.callback(|()| Message::InstallUpdate)),
+            Button::new()
+                .style(ButtonStyle::Subtle)
+                .content("Later")
+                .on_click(context.callback(|()| Message::DismissUpdate)),
+        ));
+    Grid::new()
+        .columns([GridLength::STAR, GridLength::Auto])
+        .column_spacing(12.0)
+        .children((text, actions))
+        .into()
 }
 
 fn error_view(error: &UiError, context: &mut ViewContext<CompressApp>) -> View {
@@ -1885,6 +2037,7 @@ fn raise_window(window: *mut std::ffi::c_void) {
 }
 
 /// Starts the update; the installer or its helper reopens this app when it ends.
+#[cfg(not(feature = "store"))]
 fn launch_installer(msi: &Path) -> Result<(), String> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
     let app = std::env::current_exe().map_err(|error| error.to_string())?;
@@ -1895,6 +2048,7 @@ fn launch_installer(msi: &Path) -> Result<(), String> {
     install_update(msi, &app)
 }
 
+#[cfg(not(feature = "store"))]
 fn update_dest_path() -> PathBuf {
     std::env::temp_dir()
         .join("BornCompressUpdate")
@@ -1965,10 +2119,13 @@ fn parse_startup(args: impl Iterator<Item = std::ffi::OsString>) -> Startup {
     let mut update = None;
     for arg in args {
         let text = arg.to_string_lossy();
+        #[cfg(not(feature = "store"))]
+        if let Some(code) = text.strip_prefix(UPDATE_FAILED_ARG) {
+            update = Some(UpdateOutcome::Failed(code.parse().unwrap_or(-1)));
+            continue;
+        }
         if arg == UPDATED_ARG {
             update = Some(UpdateOutcome::Installed);
-        } else if let Some(code) = text.strip_prefix(UPDATE_FAILED_ARG) {
-            update = Some(UpdateOutcome::Failed(code.parse().unwrap_or(-1)));
         } else if path.is_none() && !text.starts_with("--") {
             path = Some(PathBuf::from(arg));
         }
@@ -1991,6 +2148,7 @@ mod tests {
         let parse = |args: &[&str]| parse_startup(args.iter().map(OsString::from));
         assert_eq!(parse(&[]).update, None);
         assert_eq!(parse(&["--updated"]).update, Some(UpdateOutcome::Installed));
+        #[cfg(not(feature = "store"))]
         assert_eq!(
             parse(&["--update-failed=1602"]).update,
             Some(UpdateOutcome::Failed(1602))

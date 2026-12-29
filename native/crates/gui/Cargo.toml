@@ -10,7 +10,13 @@ name = "BornCompress"
 path = "src/main.rs"
 
 [features]
-store = []
+store = [
+    "windows/Foundation_Collections",
+    "windows/Services_Store",
+    "windows/Win32_System_Recovery",
+    "windows/Win32_System_WinRT",
+    "windows/Win32_UI_Shell",
+]
 
 [dependencies]
 borncompress-core = { path = "../core" }
