@@ -8,13 +8,21 @@
 
 A native app for Windows 10 and 11, built with Rust and WinUI 3.
 
-[Get it from Microsoft Store](https://apps.microsoft.com/detail/9PMWXT7BL0XF) · [Install](#install) · [Use](#use) · [Command line](#command-line) · [Build](#build)
+[Get it from Microsoft Store](https://apps.microsoft.com/detail/9PMWXT7BL0XF) · [What's new](#whats-new-in-160) · [Install](#install) · [Use](#use) · [Command line](#command-line) · [Build](#build)
 
 <sub>or [download the .msi installer](https://github.com/borncode-app/borncompress/releases/latest/download/BornCompress-Setup.msi)</sub>
 
 <img src="docs/demo/app-trim.png" width="760" alt="Trimming a two-minute video down to ten seconds">
 
 </div>
+
+## What's new in 1.6.0
+
+<div align="center">
+<img src="docs/demo/borncompress-1.6.0.svg" width="760" alt="BornCompress 1.6.0: half the download size. Logo refresh from v1.5.15 to v1.6.0. Download sizes, old to new: BornCompress-Setup.msi 50 MB to 25 MB (−50%), Microsoft Store (.msix) 62 MB to 31 MB (−51%), ffmpeg.exe 105.5 MB to 19.0 MB (−82%), BornCompress.exe 3.89 MB to 3.80 MB (−2%). Percentages from actual bytes; sizes rounded. In-app Microsoft Store updates; pixel-identical frames across 8 tested formats.">
+</div>
+
+Smaller downloads, in-app Microsoft Store updates, and a new logo. See the [1.6.0 release notes](release-notes/1.6.0.md) for the full list.
 
 ## Install
 
@@ -33,11 +41,8 @@ Download [`BornCompress-Setup.msi`](https://github.com/borncode-app/borncompress
 and open it. It installs to `C:\Program Files\BornCompress` (Windows asks for administrator permission
 once), includes FFmpeg, and adds the right-click command.
 
-The 1.6.0 installer is about 25 MB instead of about 50 MB for 1.5.15, and the Microsoft Store
-package is about 31 MB instead of about 62 MB, because the bundled FFmpeg now includes only what
-BornCompress needs (about 19 MB instead of about 105 MB). Compressing works the same as before. The
-installer and Store package include FFmpeg's license notices; the matching corresponding source is
-published with the release.
+Compressing works the same as before. The installer and Store package include FFmpeg's license
+notices; the matching corresponding source is published with the release.
 
 | 1. Install | 2. Wait a moment | 3. Open |
 | :---: | :---: | :---: |
