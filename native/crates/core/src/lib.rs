@@ -266,17 +266,85 @@ pub fn free_output_path(path: &Path) -> PathBuf {
         .unwrap_or_else(|| path.to_path_buf())
 }
 
-/// Per-user GUI settings file (`%APPDATA%\BornCompress\settings.json`).
-fn settings_file() -> Option<PathBuf> {
+/// Per-user GUI data folder (`%APPDATA%\BornCompress`).
+fn settings_dir() -> Option<PathBuf> {
     let appdata = std::env::var_os("APPDATA")?;
     if appdata.is_empty() {
         return None;
     }
-    Some(
-        PathBuf::from(appdata)
-            .join("BornCompress")
-            .join("settings.json"),
-    )
+    Some(PathBuf::from(appdata).join("BornCompress"))
+}
+
+/// Per-user GUI settings file (`%APPDATA%\BornCompress\settings.json`).
+fn settings_file() -> Option<PathBuf> {
+    settings_dir().map(|dir| dir.join("settings.json"))
+}
+
+fn activity_lock_file() -> Option<PathBuf> {
+    settings_dir().map(|dir| dir.join("activity.lock"))
+}
+
+/// Why an activity lock could not be taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActivityLockError {
+    /// Another window holds a conflicting lock.
+    Busy,
+    /// The lock file or its folder could not be opened.
+    Unavailable,
+}
+
+/// Cross-instance activity lock for the Store build.
+///
+/// Encoders take a shared lock (several windows can compress together); a Store update install
+/// takes an exclusive lock. Closing the file handle releases the lock, including after a crash.
+pub struct ActivityLock {
+    _file: fs::File,
+}
+
+impl ActivityLock {
+    pub fn try_shared() -> Result<Self, ActivityLockError> {
+        let path = activity_lock_file().ok_or(ActivityLockError::Unavailable)?;
+        Self::try_shared_at(&path)
+    }
+
+    pub fn try_exclusive() -> Result<Self, ActivityLockError> {
+        let path = activity_lock_file().ok_or(ActivityLockError::Unavailable)?;
+        Self::try_exclusive_at(&path)
+    }
+
+    pub fn try_shared_at(path: &Path) -> Result<Self, ActivityLockError> {
+        Self::try_lock_at(path, true)
+    }
+
+    pub fn try_exclusive_at(path: &Path) -> Result<Self, ActivityLockError> {
+        Self::try_lock_at(path, false)
+    }
+
+    fn try_lock_at(path: &Path, shared: bool) -> Result<Self, ActivityLockError> {
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            fs::create_dir_all(parent).map_err(|_| ActivityLockError::Unavailable)?;
+        }
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(path)
+            .map_err(|_| ActivityLockError::Unavailable)?;
+        let result = if shared {
+            file.try_lock_shared()
+        } else {
+            file.try_lock()
+        };
+        match result {
+            Ok(()) => Ok(Self { _file: file }),
+            Err(fs::TryLockError::WouldBlock) => Err(ActivityLockError::Busy),
+            Err(fs::TryLockError::Error(_)) => Err(ActivityLockError::Unavailable),
+        }
+    }
 }
 
 type Settings = serde_json::Map<String, serde_json::Value>;
@@ -428,6 +496,20 @@ fn write_store_update_version(settings: &Path, version: Option<&str>) -> Result<
 /// Version recorded before the last Store update install started.
 pub fn load_store_update_version() -> Option<String> {
     settings_file().and_then(|path| read_store_update_version(&path))
+}
+
+fn take_store_update_version_at(settings: &Path) -> Option<String> {
+    let version = read_store_update_version(settings)?;
+    let _ = write_store_update_version(settings, None);
+    Some(version)
+}
+
+/// Reads and clears the version recorded before an in-app Store update install.
+///
+/// A matching running version is a stale record and produces no notice; a differing version
+/// produces the `Updated to` notice once and is then cleared.
+pub fn take_store_update_version() -> Option<String> {
+    settings_file().and_then(|path| take_store_update_version_at(&path))
 }
 
 /// Records the running version right before requesting a Store update install.
@@ -1483,6 +1565,58 @@ mod tests {
     }
 
     #[test]
+    fn activity_lock_shares_encoders_and_excludes_updates() {
+        let dir = temp_dir("activity-lock");
+        let lock = dir.join("activity.lock");
+
+        // Two encoders can hold shared locks at the same time.
+        let shared_one = ActivityLock::try_shared_at(&lock).unwrap();
+        let shared_two = ActivityLock::try_shared_at(&lock).unwrap();
+        assert!(matches!(
+            ActivityLock::try_exclusive_at(&lock),
+            Err(ActivityLockError::Busy)
+        ));
+        drop(shared_one);
+        // The second shared lock still excludes an install.
+        assert!(matches!(
+            ActivityLock::try_exclusive_at(&lock),
+            Err(ActivityLockError::Busy)
+        ));
+        drop(shared_two);
+
+        // An exclusive lock blocks both new encoders and another install.
+        let exclusive = ActivityLock::try_exclusive_at(&lock).unwrap();
+        assert!(matches!(
+            ActivityLock::try_shared_at(&lock),
+            Err(ActivityLockError::Busy)
+        ));
+        assert!(matches!(
+            ActivityLock::try_exclusive_at(&lock),
+            Err(ActivityLockError::Busy)
+        ));
+
+        // Dropping releases the lock for the next holder.
+        drop(exclusive);
+        let shared_again = ActivityLock::try_shared_at(&lock).unwrap();
+        drop(shared_again);
+        let exclusive_again = ActivityLock::try_exclusive_at(&lock).unwrap();
+        drop(exclusive_again);
+
+        // A lock path that cannot be opened reports Unavailable.
+        let blocker = dir.join("not-a-directory");
+        fs::write(&blocker, b"x").unwrap();
+        assert!(matches!(
+            ActivityLock::try_shared_at(&blocker.join("activity.lock")),
+            Err(ActivityLockError::Unavailable)
+        ));
+        assert!(matches!(
+            ActivityLock::try_exclusive_at(&blocker.join("activity.lock")),
+            Err(ActivityLockError::Unavailable)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn settings_remember_pending_store_update_version() {
         let dir = temp_dir("settings-store-update");
         let settings = dir.join("settings.json");
@@ -1503,8 +1637,21 @@ mod tests {
             read_store_update_version(&settings).as_deref(),
             Some("1.6.0")
         );
-        write_store_update_version(&settings, None).unwrap();
+        // Taking the record clears it and keeps other settings; a stale same-version record also clears.
+        write_store_update_version(&settings, Some("1.5.15")).unwrap();
+        assert_eq!(
+            take_store_update_version_at(&settings).as_deref(),
+            Some("1.5.15")
+        );
         assert_eq!(read_store_update_version(&settings), None);
+        assert_eq!(read_default_output_dir(&settings), Some(dir.clone()));
+        write_store_update_version(&settings, Some("1.6.0")).unwrap();
+        assert_eq!(
+            take_store_update_version_at(&settings).as_deref(),
+            Some("1.6.0")
+        );
+        assert_eq!(read_store_update_version(&settings), None);
+        assert_eq!(take_store_update_version_at(&settings), None);
         assert_eq!(read_default_output_dir(&settings), Some(dir.clone()));
         let _ = fs::remove_dir_all(&dir);
     }

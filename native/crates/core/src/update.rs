@@ -384,7 +384,6 @@ pub enum StoreFlowEvent {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StoreFlowOutcome {
-    pub phase: StoreFlowPhase,
     pub accepted: bool,
     pub close_window: bool,
 }
@@ -396,43 +395,35 @@ pub fn store_flow(phase: StoreFlowPhase, event: StoreFlowEvent, working: bool) -
     };
     use StoreFlowPhase::{Available, Failed as FailedPhase, Installing, None as NoUpdate};
     let unchanged = |accepted| StoreFlowOutcome {
-        phase,
         accepted,
         close_window: false,
     };
     match (phase, event) {
         (NoUpdate, Found) => StoreFlowOutcome {
-            phase: Available,
             accepted: true,
             close_window: false,
         },
         (Available, InstallRequested) if !working => StoreFlowOutcome {
-            phase: Installing,
             accepted: true,
             close_window: false,
         },
         (Installing, Progress) | (Installing, CancelRequested) => StoreFlowOutcome {
-            phase: Installing,
             accepted: true,
             close_window: false,
         },
         (Installing, Canceled) => StoreFlowOutcome {
-            phase: Available,
             accepted: true,
             close_window: false,
         },
         (Installing, Installed) => StoreFlowOutcome {
-            phase: NoUpdate,
             accepted: true,
             close_window: !working,
         },
         (Installing, Failed) => StoreFlowOutcome {
-            phase: FailedPhase,
             accepted: true,
             close_window: false,
         },
         (Available | FailedPhase, Dismissed) => StoreFlowOutcome {
-            phase: NoUpdate,
             accepted: true,
             close_window: false,
         },
@@ -992,12 +983,8 @@ mod tests {
         use StoreFlowPhase::{Available, Failed as FailedPhase, Installing, None as NoUpdate};
 
         // An update cannot start while a job is working, and a job cannot start while installing.
-        let found = store_flow(NoUpdate, Found, false);
-        assert_eq!(found.phase, Available);
-        assert!(found.accepted);
-        let blocked = store_flow(Available, InstallRequested, true);
-        assert!(!blocked.accepted);
-        assert_eq!(blocked.phase, Available);
+        assert!(store_flow(NoUpdate, Found, false).accepted);
+        assert!(!store_flow(Available, InstallRequested, true).accepted);
         assert!(may_start_update(false));
         assert!(!may_start_update(true));
         assert!(!may_start_job(true));
@@ -1005,50 +992,42 @@ mod tests {
         for event in [Progress, Canceled, CancelRequested, Installed, Failed] {
             let outcome = store_flow(NoUpdate, event, false);
             assert!(!outcome.accepted);
-            assert_eq!(outcome.phase, NoUpdate);
+            assert!(!outcome.close_window);
         }
 
         // Cancel request keeps installing until the operation reports Canceled, then retry works.
         let started = store_flow(Available, InstallRequested, false);
         assert!(started.accepted);
-        assert_eq!(started.phase, Installing);
+        assert!(!started.close_window);
         let cancel_requested = store_flow(Installing, CancelRequested, false);
         assert!(cancel_requested.accepted);
-        assert_eq!(cancel_requested.phase, Installing);
         let canceled = store_flow(Installing, Canceled, false);
         assert!(canceled.accepted);
         assert!(!canceled.close_window);
-        assert_eq!(canceled.phase, Available);
-        let retried = store_flow(canceled.phase, InstallRequested, false);
+        let retried = store_flow(Available, InstallRequested, false);
         assert!(retried.accepted);
-        assert_eq!(retried.phase, Installing);
 
         // Late progress after completion is ignored.
         let done = store_flow(Installing, Installed, false);
         assert!(done.accepted);
         assert!(done.close_window);
-        assert_eq!(done.phase, NoUpdate);
-        let late = store_flow(done.phase, Progress, false);
+        let late = store_flow(NoUpdate, Progress, false);
         assert!(!late.accepted);
-        assert_eq!(late.phase, NoUpdate);
 
-        // Completed while working updates the phase but never closes the window.
+        // Completed while working never closes the window.
         let completed_working = store_flow(Installing, Installed, true);
         assert!(completed_working.accepted);
         assert!(!completed_working.close_window);
-        assert_eq!(completed_working.phase, NoUpdate);
 
-        // Failure clears installing, cannot be dismissed while installing, and can be dismissed after.
+        // Failure cannot be dismissed while installing, and can be dismissed after.
         let failed = store_flow(Installing, Failed, false);
         assert!(failed.accepted);
         assert!(!failed.close_window);
-        assert_eq!(failed.phase, FailedPhase);
         let ignore_dismiss = store_flow(Installing, Dismissed, false);
         assert!(!ignore_dismiss.accepted);
-        assert_eq!(ignore_dismiss.phase, Installing);
         let dismissed = store_flow(FailedPhase, Dismissed, false);
         assert!(dismissed.accepted);
-        assert_eq!(dismissed.phase, NoUpdate);
+        assert!(!dismissed.close_window);
     }
 
     #[test]
