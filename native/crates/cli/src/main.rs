@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 
 use borncompress_core::{
     CancelFlag, EncodeJob, EncodeOptions, INSTALL_UPDATE_ARG, MAX_WARN_DURATION_SECONDS,
-    MIN_VIDEO_BITRATE_KBPS, RunOutcome, copy_or_remux, default_output_path, detect_h264_encoder,
-    find_ffmpeg, format_duration, get_video_duration, get_video_info, install_and_report,
-    remove_partial_output, same_file_path, should_copy_source,
+    MIN_VIDEO_BITRATE_KBPS, RunOutcome, available_cpus, copy_or_remux, default_output_path,
+    detect_h264_encoder, find_ffmpeg, format_duration, get_video_duration, get_video_info,
+    install_and_report, remove_partial_output, same_file_path, should_copy_source,
 };
 
 struct Args {
@@ -153,6 +153,7 @@ fn run(input: &Path, yes: bool) -> i32 {
         options: EncodeOptions {
             encoder,
             resolution: video.resolution,
+            cpus: available_cpus(),
             ..EncodeOptions::default()
         },
         trim: None,

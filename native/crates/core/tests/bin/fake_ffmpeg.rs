@@ -52,6 +52,17 @@ fn main() {
         .as_deref()
         .and_then(|path| fs::read_to_string(path).ok())
         .unwrap_or_default();
+    if content.contains("LOG_ARGS")
+        && let Some(path) = &input
+        && let Ok(mut file) = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(format!("{path}.args.log"))
+    {
+        let mut line = args.join("\t");
+        line.push('\n');
+        let _ = file.write_all(line.as_bytes());
+    }
     // Single-frame extraction for the trim view (jpg output).
     if args
         .windows(2)

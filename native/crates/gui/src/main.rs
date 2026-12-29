@@ -26,9 +26,9 @@ use borncompress_core::{
 };
 use borncompress_core::{
     CancelFlag, CoreError, EncodeJob, EncodeOptions, MAX_WARN_DURATION_SECONDS, RunOutcome,
-    TrimRange, TrimVolume, UPDATE_REPO, UPDATED_ARG, copy_or_remux, default_output_path,
-    detect_h264_encoder, env_flag, extract_frame, find_ffmpeg, format_count, format_duration,
-    free_output_path, get_video_duration, get_video_info, load_default_output_dir,
+    TrimRange, TrimVolume, UPDATE_REPO, UPDATED_ARG, available_cpus, copy_or_remux,
+    default_output_path, detect_h264_encoder, env_flag, extract_frame, find_ffmpeg, format_count,
+    format_duration, free_output_path, get_video_duration, get_video_info, load_default_output_dir,
     load_save_beside_video, load_trim_volume, may_start_update, remember_output_dir,
     remember_save_beside_video, remember_trim_volume, remove_partial_output, same_file_path,
     should_copy_source,
@@ -57,8 +57,7 @@ const BUSY_MESSAGE: &str = "Try again when the other window finishes.";
 #[cfg(feature = "store")]
 const LOCK_UNAVAILABLE_TITLE: &str = "Couldn't install the update";
 #[cfg(feature = "store")]
-const LOCK_UNAVAILABLE_MESSAGE: &str =
-    "Couldn't access the app data folder. Reinstall BornCompress.";
+const LOCK_UNAVAILABLE_MESSAGE: &str = "Couldn't access the app data folder. Try again.";
 const VIDEO_EXTENSIONS: [&str; 15] = [
     "mp4", "mkv", "avi", "mov", "webm", "m4v", "wmv", "flv", "ts", "mts", "m2ts", "mpg", "mpeg",
     "3gp", "ogv",
@@ -162,6 +161,21 @@ fn store_issue_text(issue: StoreIssue) -> (&'static str, &'static str) {
     match issue {
         StoreIssue::Busy => (BUSY_TITLE, BUSY_MESSAGE),
         StoreIssue::Unavailable => (LOCK_UNAVAILABLE_TITLE, LOCK_UNAVAILABLE_MESSAGE),
+    }
+}
+
+#[cfg(feature = "store")]
+fn shared_encode_lock<T>(
+    may_start: bool,
+    try_lock: impl FnOnce() -> Result<T, ActivityLockError>,
+) -> Result<Option<T>, ()> {
+    if !may_start {
+        return Err(());
+    }
+    match try_lock() {
+        Ok(lock) => Ok(Some(lock)),
+        Err(ActivityLockError::Busy) => Err(()),
+        Err(ActivityLockError::Unavailable) => Ok(None),
     }
 }
 
@@ -637,19 +651,16 @@ impl Component for CompressApp {
                 };
                 #[cfg(feature = "store")]
                 {
-                    if !may_start_job(self.store_update_busy()) {
-                        self.error = Some(UiError::busy());
-                        return;
-                    }
-                    let lock = match ActivityLock::try_shared() {
-                        Ok(lock) => Some(lock),
-                        Err(ActivityLockError::Busy) => {
+                    match shared_encode_lock(
+                        may_start_job(self.store_update_busy()),
+                        ActivityLock::try_shared,
+                    ) {
+                        Ok(lock) => self.encode_lock = lock,
+                        Err(()) => {
                             self.error = Some(UiError::busy());
                             return;
                         }
-                        Err(ActivityLockError::Unavailable) => None,
-                    };
-                    self.encode_lock = lock;
+                    }
                 }
                 self.refresh_output();
                 if let Some(output) = &self.output {
@@ -1373,19 +1384,16 @@ impl CompressApp {
         };
         #[cfg(feature = "store")]
         {
-            if !may_start_job(self.store_update_busy()) {
-                self.error = Some(UiError::busy());
-                return;
-            }
-            let lock = match ActivityLock::try_shared() {
-                Ok(lock) => Some(lock),
-                Err(ActivityLockError::Busy) => {
+            match shared_encode_lock(
+                may_start_job(self.store_update_busy()),
+                ActivityLock::try_shared,
+            ) {
+                Ok(lock) => self.encode_lock = lock,
+                Err(()) => {
                     self.error = Some(UiError::busy());
                     return;
                 }
-                Err(ActivityLockError::Unavailable) => None,
-            };
-            self.encode_lock = lock;
+            }
         }
         let cancel = CancelFlag::new();
         let trim = self.trim;
@@ -2306,6 +2314,7 @@ fn worker_job(
         options: EncodeOptions {
             encoder,
             resolution: video.resolution,
+            cpus: available_cpus(),
             ..EncodeOptions::default()
         },
         trim: effective_trim,
@@ -2624,6 +2633,26 @@ mod tests {
         let video = parse(&["clip.mp4"]);
         assert_eq!(video.path, Some(PathBuf::from("clip.mp4")));
         assert_eq!(video.update, None);
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn shared_encode_lock_blocks_only_for_busy_or_install() {
+        assert_eq!(shared_encode_lock(true, || Ok(7)), Ok(Some(7)));
+        assert_eq!(
+            shared_encode_lock(true, || Err::<u8, _>(ActivityLockError::Unavailable)),
+            Ok(None)
+        );
+        assert_eq!(
+            shared_encode_lock(true, || Err::<u8, _>(ActivityLockError::Busy)),
+            Err(())
+        );
+        assert_eq!(
+            shared_encode_lock(false, || -> Result<u8, ActivityLockError> {
+                panic!("must not try the lock when an install is active")
+            }),
+            Err(())
+        );
     }
 
     #[cfg(feature = "store")]

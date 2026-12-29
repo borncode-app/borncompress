@@ -36,6 +36,8 @@ const LARGE_FRAME_PIXELS: u64 = 1920 * 1080;
 const LARGE_X264_DECODER_THREADS: &str = "8";
 const LARGE_X264_ENCODER_THREADS: &str = "12";
 const LARGE_X264_LOOKAHEAD: &str = "8";
+/// FFmpeg's automatic decoder thread cap (`MAX_AUTO_THREADS`).
+const FFMPEG_MAX_AUTO_THREADS: usize = 16;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const MAX_DETAILS_BYTES: usize = 8 * 1024;
@@ -119,6 +121,8 @@ pub struct EncodeOptions {
     pub encoder: Encoder,
     /// Input/output pixel dimensions when known from the ffmpeg probe.
     pub resolution: Option<(u32, u32)>,
+    /// Logical CPUs available to this process when known; `None` omits auto-thread caps.
+    pub cpus: Option<usize>,
 }
 
 impl Default for EncodeOptions {
@@ -128,8 +132,14 @@ impl Default for EncodeOptions {
             audio_kbps: AUDIO_BITRATE_KBPS,
             encoder: Encoder::X264,
             resolution: None,
+            cpus: None,
         }
     }
+}
+
+/// Logical CPUs available to this process (follows affinity), or `None` when unknown.
+pub fn available_cpus() -> Option<usize> {
+    thread::available_parallelism().ok().map(|cpus| cpus.get())
 }
 
 fn is_large_x264(options: &EncodeOptions) -> bool {
@@ -137,6 +147,41 @@ fn is_large_x264(options: &EncodeOptions) -> bool {
         && options.resolution.is_some_and(|(width, height)| {
             u64::from(width) * u64::from(height) > LARGE_FRAME_PIXELS
         })
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct LargeX264Caps {
+    decoder_threads: Option<&'static str>,
+    encoder_threads: Option<&'static str>,
+}
+
+/// Caps that only lower FFmpeg's and x264's automatic thread counts.
+///
+/// FFmpeg 9.1 frame decoding uses `min(cpus + 1, 16)` threads and slice decoding uses
+/// `min(min(cpus, ceil(height / 16)) + 1, 16)`; x264 uses
+/// `min(cpus * 3 / 2, max(1, floor(height / 16) / 2))` (frame threads, not sliced).
+/// Passing a cap larger than the automatic value would raise memory use on small CPUs,
+/// so each `-threads` option is emitted only when its automatic count is above it.
+fn large_x264_caps(cpus: Option<usize>, height: u32) -> LargeX264Caps {
+    let Some(cpus) = cpus.filter(|&cpus| cpus > 1) else {
+        return LargeX264Caps::default();
+    };
+    let height = u64::from(height);
+    let frame_decoder = (cpus + 1).min(FFMPEG_MAX_AUTO_THREADS);
+    let slice_cpus = cpus.min(usize::try_from(height.div_ceil(16)).unwrap_or(usize::MAX));
+    let slice_decoder = if slice_cpus > 1 {
+        (slice_cpus + 1).min(FFMPEG_MAX_AUTO_THREADS)
+    } else {
+        1
+    };
+    let decoder_auto = frame_decoder.min(slice_decoder);
+    let x264_height_cap = usize::try_from((height.div_ceil(16) / 2).max(1)).unwrap_or(usize::MAX);
+    let encoder_auto = cpus.saturating_mul(3) / 2;
+    let encoder_auto = encoder_auto.min(x264_height_cap);
+    LargeX264Caps {
+        decoder_threads: (decoder_auto > 8).then_some(LARGE_X264_DECODER_THREADS),
+        encoder_threads: (encoder_auto > 12).then_some(LARGE_X264_ENCODER_THREADS),
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -562,8 +607,9 @@ pub fn load_store_update_version() -> Option<String> {
 }
 
 fn clear_stale_store_update_version_at(settings: &Path, current: &str) {
-    // Another window installing an update holds the exclusive activity lock and needs the record.
-    let Ok(_lock) = ActivityLock::try_exclusive_at(&activity_lock_path(settings)) else {
+    // An installer holds the exclusive activity lock and needs the record; shared locks let
+    // stale cleanup coexist with encoders without making another window report busy.
+    let Ok(_lock) = ActivityLock::try_shared_at(&activity_lock_path(settings)) else {
         return;
     };
     let _ = modify_settings(settings, |values| {
@@ -595,8 +641,9 @@ fn take_store_update_version_at(settings: &Path, current: &str) -> Option<String
 ///
 /// Returns it once when it differs from `current` (the app updated) and clears it so the
 /// `Updated to` notice appears only once. A record matching `current` produces no notice: it is
-/// kept while another window holds the exclusive activity lock for a pending install, and cleared
-/// as stale only when no install lock is held.
+/// kept while another window holds the exclusive activity lock for a pending install, and stale
+/// cleanup takes a shared activity lock so an installer's exclusive lock prevents it while encoder
+/// shared locks coexist.
 pub fn take_store_update_version(current: &str) -> Option<String> {
     settings_file().and_then(|path| take_store_update_version_at(&path, current))
 }
@@ -781,26 +828,63 @@ pub fn get_video_duration(ffmpeg: &Path, input: &Path) -> Result<f64, CoreError>
     get_video_info(ffmpeg, input).map(|info| info.duration)
 }
 
-/// Parses the first video stream's `WIDTHxHEIGHT` from `ffmpeg -i` metadata.
+/// Parses the video stream FFmpeg would choose without `-map` from `ffmpeg -i` metadata.
+///
+/// FFmpeg 9.1 `map_auto_video` scores input video streams by
+/// `width * height + 5_000_000 * default_disposition` (new-packet events are equal for
+/// probed regular streams) and treats an attached picture as score 1. Only trimmed
+/// `Stream #` lines inside an `Input #` section are considered, skipping
+/// `(attached pic)`.
 pub fn parse_video_resolution(text: &str) -> Option<(u32, u32)> {
+    const DEFAULT_DISPOSITION_BONUS: u64 = 5_000_000;
+    let mut in_input = false;
+    let mut best: Option<((u32, u32), u64)> = None;
     for line in text.lines() {
-        if !line.contains("Video:") {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("Input #") {
+            in_input = true;
             continue;
         }
-        for token in line.split(|character: char| character.is_whitespace() || character == ',') {
-            let Some((width, height)) = token.split_once('x') else {
-                continue;
+        if trimmed.starts_with("Output #") {
+            in_input = false;
+            continue;
+        }
+        if !in_input || !trimmed.starts_with("Stream #") || trimmed.contains("(attached pic)") {
+            continue;
+        }
+        let Some((_, video)) = trimmed.split_once(": Video:") else {
+            continue;
+        };
+        let Some(resolution) = parse_resolution_token(video) else {
+            continue;
+        };
+        let score = u64::from(resolution.0) * u64::from(resolution.1)
+            + if trimmed.contains("(default)") {
+                DEFAULT_DISPOSITION_BONUS
+            } else {
+                0
             };
-            if !width.is_empty()
-                && !height.is_empty()
-                && width.bytes().all(|byte| byte.is_ascii_digit())
-                && height.bytes().all(|byte| byte.is_ascii_digit())
-                && let (Ok(width), Ok(height)) = (width.parse::<u32>(), height.parse::<u32>())
-                && width > 0
-                && height > 0
-            {
-                return Some((width, height));
-            }
+        if best.is_none_or(|(_, best_score)| score > best_score) {
+            best = Some((resolution, score));
+        }
+    }
+    best.map(|(resolution, _)| resolution)
+}
+
+fn parse_resolution_token(text: &str) -> Option<(u32, u32)> {
+    for token in text.split(|character: char| character.is_whitespace() || character == ',') {
+        let Some((width, height)) = token.split_once('x') else {
+            continue;
+        };
+        if !width.is_empty()
+            && !height.is_empty()
+            && width.bytes().all(|byte| byte.is_ascii_digit())
+            && height.bytes().all(|byte| byte.is_ascii_digit())
+            && let (Ok(width), Ok(height)) = (width.parse::<u32>(), height.parse::<u32>())
+            && width > 0
+            && height > 0
+        {
+            return Some((width, height));
         }
     }
     None
@@ -929,6 +1013,14 @@ pub fn build_ffmpeg_command(
     }
     let bitrate = format!("{}k", video_kbps.trunc() as i64);
     let large_x264 = is_large_x264(options);
+    let caps = if large_x264 {
+        large_x264_caps(
+            options.cpus,
+            options.resolution.map_or(0, |(_, height)| height),
+        )
+    } else {
+        LargeX264Caps::default()
+    };
     let mut command: Vec<OsString> = Vec::new();
     command.push(ffmpeg.as_os_str().to_owned());
     command.push("-y".into());
@@ -937,8 +1029,8 @@ pub fn build_ffmpeg_command(
         command.push("-ss".into());
         command.push(start.into());
     }
-    if large_x264 {
-        command.extend(["-threads", LARGE_X264_DECODER_THREADS].map(OsString::from));
+    if let Some(threads) = caps.decoder_threads {
+        command.extend(["-threads", threads].map(OsString::from));
     }
     command.push("-i".into());
     command.push(input.as_os_str().to_owned());
@@ -978,15 +1070,10 @@ pub fn build_ffmpeg_command(
                 .map(OsString::from),
             );
             if large_x264 {
-                command.extend(
-                    [
-                        "-threads",
-                        LARGE_X264_ENCODER_THREADS,
-                        "-rc-lookahead",
-                        LARGE_X264_LOOKAHEAD,
-                    ]
-                    .map(OsString::from),
-                );
+                if let Some(threads) = caps.encoder_threads {
+                    command.extend(["-threads", threads].map(OsString::from));
+                }
+                command.extend(["-rc-lookahead", LARGE_X264_LOOKAHEAD].map(OsString::from));
             }
         }
     }
@@ -1458,6 +1545,7 @@ mod tests {
     fn build_command_large_x264_limits_threads_and_lookahead() {
         let options = EncodeOptions {
             resolution: Some((3840, 2160)),
+            cpus: Some(12),
             ..EncodeOptions::default()
         };
         let plan = build_ffmpeg_command(
@@ -1496,6 +1584,80 @@ mod tests {
     }
 
     #[test]
+    fn large_x264_caps_only_lower_automatic_threads() {
+        let expected = [
+            (Some(2), None, None),
+            (Some(4), None, None),
+            (Some(6), None, None),
+            (Some(8), Some("8"), None),
+            (Some(12), Some("8"), Some("12")),
+            (Some(16), Some("8"), Some("12")),
+            (None, None, None),
+        ];
+        for (cpus, decoder, encoder) in expected {
+            assert_eq!(
+                large_x264_caps(cpus, 2160),
+                LargeX264Caps {
+                    decoder_threads: decoder,
+                    encoder_threads: encoder,
+                },
+                "cpus={cpus:?}"
+            );
+        }
+        // FFmpeg slice decoding and x264 also clamp automatic threads by height.
+        assert_eq!(large_x264_caps(Some(12), 112), LargeX264Caps::default());
+        assert_eq!(
+            large_x264_caps(Some(12), 400),
+            LargeX264Caps {
+                decoder_threads: Some("8"),
+                encoder_threads: None,
+            }
+        );
+    }
+
+    #[test]
+    fn build_command_large_x264_lookahead_always_and_threads_only_when_lowering() {
+        let command = |cpus| {
+            build_ffmpeg_command(
+                Path::new("ffmpeg"),
+                Path::new("in.mp4"),
+                Path::new("out.mp4"),
+                60.0,
+                &EncodeOptions {
+                    resolution: Some((3840, 2160)),
+                    cpus,
+                    ..EncodeOptions::default()
+                },
+                None,
+            )
+            .unwrap()
+            .command
+            .into_iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+        };
+        let low = command(Some(4));
+        assert!(!low.contains(&"-threads".to_string()));
+        assert!(low.contains(&"-rc-lookahead".to_string()));
+        let unknown = command(None);
+        assert!(!unknown.contains(&"-threads".to_string()));
+        assert!(unknown.contains(&"-rc-lookahead".to_string()));
+        let eight = command(Some(8));
+        let threads: Vec<_> = eight
+            .iter()
+            .enumerate()
+            .filter_map(|(index, arg)| (arg == "-threads").then_some(index))
+            .collect();
+        assert_eq!(threads.len(), 1);
+        assert_eq!(eight[threads[0] + 1], "8");
+        assert!(threads[0] < eight.iter().position(|arg| arg == "-i").unwrap());
+        assert!(eight.contains(&"-rc-lookahead".to_string()));
+        let twelve = command(Some(12));
+        let threads = twelve.iter().filter(|arg| *arg == "-threads").count();
+        assert_eq!(threads, 2);
+    }
+
+    #[test]
     fn large_x264_limits_apply_only_above_1080p_x264() {
         let command = |encoder: Encoder, resolution: Option<(u32, u32)>| {
             build_ffmpeg_command(
@@ -1530,13 +1692,46 @@ mod tests {
 
     #[test]
     fn parses_video_resolution_from_ffmpeg_metadata() {
-        let h264 = "  Stream #0:0[0x1](und): Video: h264 (avc1 / 0x31637661), yuv420p(progressive), 3840x2160 [SAR 1:1 DAR 16:9], 78849 kb/s, 30 fps";
-        assert_eq!(parse_video_resolution(h264), Some((3840, 2160)));
-        let hevc = "  Stream #0:0(und): Video: hevc (Main 10), yuv420p10le(tv), 3840x2160, 33536 kb/s, 30 fps";
-        assert_eq!(parse_video_resolution(hevc), Some((3840, 2160)));
-        let audio = "  Stream #0:1(und): Audio: aac (LC), 44100 Hz, mono, fltp, 128 kb/s";
-        assert_eq!(parse_video_resolution(audio), None);
+        let header = "Input #0, mov,mp4, from 'in.mp4':\n  Duration: 00:00:04.00, start: 0.0, bitrate: 100 kb/s\n";
+        let h264 = format!(
+            "{header}  Stream #0:0[0x1](und): Video: h264 (avc1 / 0x31637661), yuv420p(progressive), 3840x2160 [SAR 1:1 DAR 16:9], 78849 kb/s, 30 fps\n"
+        );
+        assert_eq!(parse_video_resolution(&h264), Some((3840, 2160)));
+        let hevc = format!(
+            "{header}  Stream #0:0(und): Video: hevc (Main 10), yuv420p10le(tv), 3840x2160, 33536 kb/s, 30 fps\n"
+        );
+        assert_eq!(parse_video_resolution(&hevc), Some((3840, 2160)));
+        let audio = format!(
+            "{header}  Stream #0:1(und): Audio: aac (LC), 44100 Hz, mono, fltp, 128 kb/s\n"
+        );
+        assert_eq!(parse_video_resolution(&audio), None);
         assert_eq!(parse_video_resolution(""), None);
+    }
+
+    #[test]
+    fn video_resolution_picks_highest_pixel_count_in_input_section() {
+        let text = "Input #0, mov,mp4, from 'in.mp4':\n  Duration: 00:00:04.00, start: 0.0, bitrate: 100 kb/s\n  Stream #0:0[0x1](und): Video: h264 (avc1 / 0x31637661), yuv420p, 1280x720, 30 fps\n  Stream #0:1[0x2](und): Video: h264 (High), yuv420p, 2560x1440, 30 fps\n";
+        assert_eq!(parse_video_resolution(text), Some((2560, 1440)));
+    }
+
+    #[test]
+    fn video_resolution_prefers_default_disposition_like_ffmpeg() {
+        let text = "Input #0, mov,mp4, from 'in.mp4':\n  Stream #0:0(und): Video: h264, yuv420p, 1280x720, 30 fps (default)\n  Stream #0:1(und): Video: h264, yuv420p, 2560x1440, 30 fps\n";
+        assert_eq!(parse_video_resolution(text), Some((1280, 720)));
+        let text = "Input #0, mov,mp4, from 'in.mp4':\n  Stream #0:0(und): Video: h264, yuv420p, 1280x720, 30 fps\n  Stream #0:1(und): Video: h264, yuv420p, 2560x1440, 30 fps (default)\n";
+        assert_eq!(parse_video_resolution(text), Some((2560, 1440)));
+    }
+
+    #[test]
+    fn video_resolution_ignores_title_output_and_attached_picture() {
+        let text = "Input #0, mov,mp4, from 'in.mp4':\n    title           : Video: 4000x3000\n    comment         : Stream #0:0: Video: 4000x3000\n  Stream #0:0[0x1](und): Video: h264, yuv420p, 1920x1080, 30 fps\n  Stream #0:1[0x2](und): Video: mjpeg, yuvj420p, 4000x3000, 30 fps (default) (attached pic)\nOutput #0, mp4, from 'out.mp4':\n  Stream #0:0: Video: h264, yuv420p, 7680x4320, 30 fps\n";
+        assert_eq!(parse_video_resolution(text), Some((1920, 1080)));
+    }
+
+    #[test]
+    fn video_resolution_skips_attached_picture_and_hex_tags() {
+        let text = "Input #0, mov,mp4, from 'in.mp4':\n  Stream #0:0[0x1](und): Video: mjpeg (avc1 / 0x31637661), yuvj420p, 4000x3000, 30 fps (attached pic)\n  Stream #0:1[0x2](und): Video: h264 (avc1 / 0x31637661), yuv420p, 1280x720, 30 fps\n";
+        assert_eq!(parse_video_resolution(text), Some((1280, 720)));
     }
 
     #[test]
@@ -1919,6 +2114,18 @@ mod tests {
             Some("1.6.0")
         );
         assert_eq!(take_store_update_version_at(&settings, "1.6.1"), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn stale_store_update_clears_while_encoder_shared_lock_held() {
+        let dir = temp_dir("store-update-stale-shared");
+        let settings = dir.join("settings.json");
+        write_store_update_version(&settings, Some("1.6.0")).unwrap();
+        let encoder_lock = ActivityLock::try_shared_at(&activity_lock_path(&settings)).unwrap();
+        assert_eq!(take_store_update_version_at(&settings, "1.6.0"), None);
+        assert_eq!(read_store_update_version(&settings), None);
+        drop(encoder_lock);
         let _ = fs::remove_dir_all(&dir);
     }
 
