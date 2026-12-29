@@ -308,7 +308,7 @@ the stock GPL v3 FFmpeg build; the lean pipeline below takes effect from the nex
      pending uncommitted draft (`PendingCommit`/`Draft`) or `CommitFailed` also stops with its
      status (and errors); a person may review it in Partner Center and delete an uncommitted or
      `CommitFailed` draft by hand, but automation never deletes or replaces a submission.
-     Submissions in certification are left untouched.
+     Automation leaves submissions in certification untouched.
    - CLI `v0.4.5` `msstore publish` would automatically delete an existing pending submission when
      a last-published submission exists, so it runs only after these checks. The check is not a hard
      guarantee against a concurrent Partner Center action between the check and submission.
@@ -368,9 +368,14 @@ git push origin main --tags
 - **Previous Store version still in certification:** `publish-store.ps1` reports the pending
   submission's status and package summary and stops when no remaining package matches the local
   package (for example, only the previous version is left); the GitHub release job does not run.
-  Leave the in-certification submission untouched, wait for Partner Center to finish certification
-  and clear the pending submission, then use **Re-run failed jobs**. Never delete a submission that
-  is in certification.
+  For a normal release waiting behind the earlier version, wait for Partner Center to finish
+  certification and clear the pending submission, then use **Re-run failed jobs**. Automation never
+  deletes, cancels, or replaces a submission. If a bug was found during certification, follow
+  **Bugs found during Store certification**: an ordinary bug waits for certification to finish and
+  then ships the fix to both channels together; a serious bug has the maintainer cancel the pending
+  submission by hand in Partner Center before the fix goes to both channels together; GitHub-first
+  is only by explicit maintainer order when the submission cannot be cancelled or the Store has a
+  problem.
 - **Store committed but the Store job reported failure:** check Partner Center before retrying. If
   the pending submission (or last published submission) has an accepted state (`PreProcessing`,
   `Certification`, `PendingPublication`, `Publishing`, `Published` or `Release`; a matching
@@ -433,6 +438,40 @@ git push origin main --tags
   settlement) avoids resubmitting a package already accepted for this release, but it is not a hard
   guarantee against concurrent Partner Center actions and never replaces or deletes a pending
   submission; re-running all jobs also rebuilds everything unnecessarily.
+
+### Bugs found during Store certification
+
+When a bug is found in a version that is still in Store certification:
+
+1. **Ordinary bug:** Wait for certification to finish, then release the fix to GitHub and the
+   Microsoft Store together from one new tag, as usual. Do not cancel the pending submission.
+2. **Serious bug:** A serious bug means the app does not start, compression does not work, user
+   files are damaged, or there is a security vulnerability. The maintainer cancels the pending
+   submission by hand in Partner Center, then releases the fix to both channels together from one
+   new tag. The pending version has the same bug and would otherwise reach Store users. Automation
+   never cancels or deletes a submission; this cancellation is a manual maintainer action.
+3. **Serious bug that cannot be cancelled, or a Store problem:** The maintainer may explicitly
+   order GitHub first for that release, each time. This is never automatic, and the Store follows
+   as soon as its queue is free. With the current workflow and scripts:
+   - Tag the new version as usual. `lean_ffmpeg` and `build` finish and upload `lean-ffmpeg`,
+     `lean-ffmpeg-source`, `release-msi`, `release-latest-json` and `store-msix`. `store_submit`
+     then stops on the existing pending submission (`publish-store.ps1` never deletes or replaces
+     it), so `publish` does not run. `.github/workflows/release.yml` and
+     `.github/workflows/lean-ffmpeg.yml` set no `retention-days`, so the artifacts use
+     [GitHub Actions' default retention](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/remove-workflow-artifacts),
+     90 days for this public repository; finish the next two steps within that window.
+   - Publish the GitHub release from those artifacts with the local `scripts\publish-release.ps1`
+     example in **Store committed but the Store job reported failure** above, using this run's
+     `RunId` and `Version`.
+   - When the Store queue is free and the pending submission has cleared, rerun the failed job on
+     that same run (`gh run rerun <run-id> --failed`, or **Re-run failed jobs** in GitHub) before
+     the artifacts expire. `store_submit` downloads the saved `store-msix` and submits the same
+     version's MSIX to the Store. `publish` then reruns as a dependent job,
+     `scripts\publish-release.ps1` refuses the already published release
+     (`Release <tag> is already published; refusing to modify a published release`), and the run
+     shows red even though both channels now have the version. That red `publish` job is expected;
+     do not rerun or delete the published release. After the 90-day artifact retention window, the
+     run can no longer supply `store-msix` for that rerun.
 
 ## Lean FFmpeg release and corresponding source
 

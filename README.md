@@ -163,6 +163,13 @@ The download is checked against its published SHA-256 before it runs. Installing
 administrator permission once, then the app reopens. If the update fails, the old version reopens and
 says so.
 
+### Releases and serious bugs
+
+New versions go to GitHub and the Microsoft Store together; the Store version appears later because Microsoft certifies it first.
+If a serious bug (the app does not start, compression does not work, files are damaged, or there is a security vulnerability) turns up during certification, the Store submission is cancelled and the fix goes to both channels together.
+If it cannot be cancelled or the Store has a problem, the fix may go to GitHub first, by explicit decision each time, with the Store following as soon as it can.
+See the [release guide](docs/build/build-and-release.md#bugs-found-during-store-certification).
+
 ### Light theme
 
 The app follows the Windows theme.
