@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="204" height="204" viewBox="0 0 204 204" role="img" aria-label="BornCompress"><title>BornCompress</title>
 <g id="bcMark" transform="translate(10.8973 14.3441) scale(11.44394)">
-<linearGradient id="a1-apex" gradientUnits="userSpaceOnUse" x1="4.55" y1="4.55" x2="9.15" y2="9.15"><stop stop-color="#97C4EA"/><stop offset="1" stop-color="#62A5DF"/></linearGradient>
-<g id="bcLayer1" class="bc-layer" data-layer="1"><polygon points="7.9,1.2 11.2,7.1 5.25,5.9" fill="url(#a1-apex)" stroke="#F5F8FC" stroke-width="0.5" stroke-linejoin="round"/></g>
-<linearGradient id="a1-middle" gradientUnits="userSpaceOnUse" x1="5.75" y1="5.75" x2="11.7" y2="11.7"><stop stop-color="#8BB0DF"/><stop offset="1" stop-color="#4F87CE"/></linearGradient>
-<g id="bcLayer2" class="bc-layer" data-layer="2"><polygon points="4.8,6.7 11.85,8.05 13.1,10.3 3.15,9.55" fill="url(#a1-middle)" stroke="#D9E2EE" stroke-width="0.5" stroke-linejoin="round"/></g>
-<linearGradient id="a1-base" gradientUnits="userSpaceOnUse" x1="6.5" y1="6.5" x2="14.75" y2="14.75"><stop stop-color="#7788C2"/><stop offset="1" stop-color="#314BA3"/></linearGradient>
-<g id="bcLayer3" class="bc-layer" data-layer="3"><polygon points="2.55,10.45 13.65,11.3 15.4,14.1 0.55,14.1" fill="url(#a1-base)" stroke="#A9C7EC" stroke-width="0.5" stroke-linejoin="round"/></g>
+<linearGradient id="a1-apex" gradientUnits="userSpaceOnUse" x1="4.55" y1="4.55" x2="9.15" y2="9.15"><stop stop-color="#A5B4FC"/><stop offset="1" stop-color="#8B96F8"/></linearGradient>
+<g id="bcLayer1" class="bc-layer" data-layer="1"><polygon points="7.9,1.2 11.2,7.1 5.25,5.9" fill="url(#a1-apex)" stroke="#F7F8FF" stroke-width="0.5" stroke-linejoin="round"/></g>
+<linearGradient id="a1-middle" gradientUnits="userSpaceOnUse" x1="5.75" y1="5.75" x2="11.7" y2="11.7"><stop stop-color="#8994F7"/><stop offset="1" stop-color="#6D78F3"/></linearGradient>
+<g id="bcLayer2" class="bc-layer" data-layer="2"><polygon points="4.8,6.7 11.85,8.05 13.1,10.3 3.15,9.55" fill="url(#a1-middle)" stroke="#E5E8FE" stroke-width="0.5" stroke-linejoin="round"/></g>
+<linearGradient id="a1-base" gradientUnits="userSpaceOnUse" x1="6.5" y1="6.5" x2="14.75" y2="14.75"><stop stop-color="#7983F5"/><stop offset="1" stop-color="#5865F2"/></linearGradient>
+<g id="bcLayer3" class="bc-layer" data-layer="3"><polygon points="2.55,10.45 13.65,11.3 15.4,14.1 0.55,14.1" fill="url(#a1-base)" stroke="#C9CEFC" stroke-width="0.5" stroke-linejoin="round"/></g>
 </g>
 </svg>
