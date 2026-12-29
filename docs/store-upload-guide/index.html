@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>อัปเดต BornCompress ขึ้น Microsoft Store</title>
+<style>
+  :root {
+    --bg: #f7f8ff;
+    --fg: #1c2040;
+    --muted: #5b6180;
+    --card: #ffffff;
+    --line: #d9dcf0;
+    --accent: #5865F2;
+    --accent-fg: #ffffff;
+    --code-bg: #eef0fb;
+    --shot-bg: #1e1e1e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #05132E;
+      --fg: #eef1ff;
+      --muted: #b4bce0;
+      --card: #101F42;
+      --line: #26355f;
+      --accent: #A5B4FC;
+      --accent-fg: #05132E;
+      --code-bg: #0a1838;
+      --shot-bg: #1e1e1e;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Thai", "Leelawadee UI", Tahoma, sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 28px 18px 64px; }
+  h1 { font-size: 1.55rem; line-height: 1.3; margin: 0 0 22px; }
+  h2 {
+    display: flex; align-items: center; gap: 10px;
+    font-size: 1.15rem; line-height: 1.35; margin: 0 0 10px;
+  }
+  h3 { font-size: 1rem; margin: 18px 0 6px; }
+  p { margin: 8px 0; }
+  ul, ol { margin: 8px 0; padding-left: 1.4em; }
+  li { margin: 4px 0; }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    font-size: .92em;
+    background: var(--code-bg);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  section.step {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 18px 20px;
+    margin: 0 0 16px;
+  }
+  .n {
+    flex: none;
+    width: 30px; height: 30px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--accent-fg);
+    font-size: .95rem; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-variant-numeric: tabular-nums;
+  }
+  figure { margin: 14px 0 4px; }
+  figure a { display: block; }
+  img {
+    display: block; width: 100%; height: auto;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--shot-bg);
+  }
+  figcaption { font-size: .9rem; color: var(--muted); margin-top: 6px; }
+  .opt { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 4px; }
+  .code-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin: 12px 0 0;
+    font-size: .85rem; color: var(--muted);
+  }
+  .code-head button {
+    font: inherit;
+    color: var(--accent-fg); background: var(--accent);
+    border: 0; border-radius: 6px;
+    padding: 4px 12px; cursor: pointer;
+  }
+  pre {
+    margin: 6px 0 10px;
+    padding: 14px 16px;
+    background: var(--code-bg);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow-x: auto;
+    line-height: 1.55;
+  }
+  pre code {
+    background: none; padding: 0;
+    font-size: .86rem; white-space: pre;
+  }
+  .trouble { border-color: var(--line); }
+  .trouble h2 { margin-bottom: 6px; }
+  @media (max-width: 520px) {
+    main { padding: 20px 12px 48px; }
+    section.step { padding: 14px; }
+    h1 { font-size: 1.35rem; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>อัปเดต BornCompress ขึ้น Microsoft Store</h1>
+
+  <section class="step" id="step-0">
+    <h2><span class="n">0</span>ก่อนเริ่ม</h2>
+    <ul>
+      <li>Push แท็กเวอร์ชันใหม่ตามปกติ แล้วรอ Release workflow ทำงานจบ</li>
+      <li><code>store_submit</code> จะขึ้นสีแดง และ <code>publish</code> จะถูกข้าม (skipped) เป็นเรื่องปกติ</li>
+      <li>เปิด run นั้นใน GitHub Actions แล้วดาวน์โหลดจาก Artifacts 4 ไฟล์: <code>store-msix</code>, <code>release-msi</code>, <code>release-latest-json</code>, <code>lean-ffmpeg-source</code></li>
+      <li>แตกไฟล์ (unzip) แต่ละอัน จะได้:
+        <ul>
+          <li><code>BornCompress-&lt;version&gt;-x64.msix</code> สำหรับอัปโหลดขึ้น Store</li>
+          <li><code>BornCompress-Setup.msi</code>, <code>latest.json</code>, <code>BornCompress-FFmpeg-source.zip</code> เก็บไว้ใช้ในข้อ 7</li>
+        </ul>
+      </li>
+    </ul>
+  </section>
+
+  <section class="step" id="step-1">
+    <h2><span class="n">1</span>เริ่มอัปเดตใน Partner Center</h2>
+    <ul>
+      <li>เปิด <a href="https://partner.microsoft.com/dashboard">https://partner.microsoft.com/dashboard</a></li>
+      <li>ไปที่ <strong>Apps and games</strong> &rarr; <strong>BornCompress</strong></li>
+      <li>ในหัวข้อ <strong>Product release</strong> กดปุ่มเพื่อเริ่มอัปเดตแอป (ปุ่มอยู่ในหัวข้อนี้)</li>
+    </ul>
+  </section>
+
+  <section class="step" id="step-2">
+    <h2><span class="n">2</span>Packages</h2>
+    <ul>
+      <li>กด <strong>browse your files.</strong> แล้วเลือกไฟล์ <code>.msix</code> รอจนอัปโหลดเสร็จ</li>
+      <li>กด <strong>Remove</strong> ที่แพ็กเกจเวอร์ชันเก่า (ถ้ามี)</li>
+      <li>ช่อง <strong>Windows 10/11 Desktop</strong> ต้องติ๊กไว้ช่องเดียว</li>
+      <li>คำเตือนสีเหลืองเรื่อง <code>runFullTrust</code> เป็นเรื่องปกติ</li>
+      <li>กด <strong>Save</strong></li>
+    </ul>
+    <figure>
+      <a href="images/02-packages.jpg"><img src="images/02-packages.jpg" width="1400" height="634" loading="lazy" alt="หน้า Packages มีกรอบสีแดงหมายเลข 2 ล้อมลิงก์ browse your files."></a>
+      <figcaption>หมายเลข 2: <strong>browse your files.</strong></figcaption>
+    </figure>
+  </section>
+
+  <section class="step" id="step-3">
+    <h2><span class="n">3</span>Store listings</h2>
+    <ul>
+      <li>ไปที่ <strong>Store listings</strong> &rarr; <strong>English (United States)</strong></li>
+      <li>ช่อง <strong>What's new in this version</strong>: ลบข้อความเดิม แล้ววางข้อความจากไฟล์ <code>release-notes/&lt;version&gt;-store.txt</code></li>
+      <li>กด <strong>Save</strong> ด้านล่างสุดของหน้า</li>
+    </ul>
+    <figure>
+      <a href="images/03-whats-new.jpg"><img src="images/03-whats-new.jpg" width="1400" height="634" loading="lazy" alt="หน้า Store listings มีกรอบสีแดงหมายเลข 3 ล้อมช่อง What's new in this version"></a>
+      <figcaption>หมายเลข 3: ช่อง <strong>What's new in this version</strong></figcaption>
+    </figure>
+
+    <div class="opt">
+      <h3>ไม่บังคับ: รูปภาพและ Trailer</h3>
+      <p>รูปภาพและ Trailer เดิมจะติดมาจากเวอร์ชันก่อน ถ้าไม่เปลี่ยนข้ามได้เลย</p>
+
+      <p><strong>Screenshots:</strong> เพิ่มรูปใหม่ได้ 8 รูป PNG ทีละรูป</p>
+      <figure>
+        <a href="images/03-screenshots.jpg"><img src="images/03-screenshots.jpg" width="1400" height="634" loading="lazy" alt="รายการ Screenshots 8 รูป มีกรอบสีแดงหมายเลข 3 ล้อมทั้งตาราง"></a>
+        <figcaption>รายการ Screenshots</figcaption>
+      </figure>
+
+      <p><strong>Trailer:</strong> วิดีโอ MP4 ขนาด 1920x1080 และ Thumbnail PNG ขนาด 1920x1080 ต้องมีข้อความ caption</p>
+      <figure>
+        <a href="images/03-trailer.jpg"><img src="images/03-trailer.jpg" width="1400" height="629" loading="lazy" alt="แผง Upload trailer มีกรอบสีแดงหมายเลข 3 ล้อมช่องวิดีโอ Trailer และ Thumbnail"></a>
+        <figcaption>หมายเลข 3: Trailer video และ Thumbnail</figcaption>
+      </figure>
+      <p>จากนั้นเลือกเทรลเลอร์ในช่อง <strong>Choose a trailer to play at the top of your Store listing</strong></p>
+      <figure>
+        <a href="images/03-trailer-select.jpg"><img src="images/03-trailer-select.jpg" width="1400" height="634" loading="lazy" alt="ช่อง Choose a trailer to play at the top of your Store listing มีกรอบสีแดงหมายเลข 3"></a>
+        <figcaption>หมายเลข 3: <strong>Choose a trailer to play at the top of your Store listing</strong></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="step" id="step-4">
+    <h2><span class="n">4</span>Submission Options</h2>
+    <ul>
+      <li>เลือก <strong>Publish this submission as soon as it passes certification</strong> ไว้เหมือนเดิม</li>
+      <li>เหตุผลของ <code>runFullTrust</code> ด้านล่างกรอกไว้แล้ว ไม่ต้องแก้</li>
+    </ul>
+    <figure>
+      <a href="images/04-options.jpg"><img src="images/04-options.jpg" width="1400" height="634" loading="lazy" alt="หน้า Submission Options มีกรอบสีแดงหมายเลข 4 ล้อมตัวเลือก Publish this submission as soon as it passes certification"></a>
+      <figcaption>หมายเลข 4: ตัวเลือก <strong>Publish this submission as soon as it passes certification</strong></figcaption>
+    </figure>
+  </section>
+
+  <section class="step" id="step-5">
+    <h2><span class="n">5</span>Overview</h2>
+    <ul>
+      <li>กลับไปหน้า <strong>Overview</strong> ตรวจทุกแถวว่าขึ้น <strong>Unchanged</strong>, <strong>Updated</strong> หรือ <strong>Complete</strong> ครบ</li>
+      <li>กด <strong>Submit for certification</strong></li>
+    </ul>
+    <figure>
+      <a href="images/05-overview.jpg"><img src="images/05-overview.jpg" width="1400" height="634" loading="lazy" alt="หน้า Overview มีกรอบสีแดงหมายเลข 5 ล้อมปุ่ม Submit for certification"></a>
+      <figcaption>หมายเลข 5: ปุ่ม <strong>Submit for certification</strong></figcaption>
+    </figure>
+  </section>
+
+  <section class="step" id="step-6">
+    <h2><span class="n">6</span>รอตรวจ</h2>
+    <ul>
+      <li>สถานะจะเปลี่ยนเป็น <strong>Update in certification</strong> (6a)</li>
+      <li>ปกติใช้เวลาไม่กี่ชั่วโมง นานสุด 3 วันทำการ</li>
+      <li>ถ้าเจอบั๊กร้ายแรงจริง ๆ กด <strong>Cancel certification</strong> (6b) ได้</li>
+    </ul>
+    <figure>
+      <a href="images/06-certification.jpg"><img src="images/06-certification.jpg" width="1400" height="634" loading="lazy" alt="หน้า Overview ระหว่างตรวจ มีกรอบสีแดง 6a ล้อมสถานะ Update in certification และ 6b ล้อมปุ่ม Cancel certification"></a>
+      <figcaption>6a: สถานะ <strong>Update in certification</strong> &middot; 6b: ปุ่ม <strong>Cancel certification</strong></figcaption>
+    </figure>
+  </section>
+
+  <section class="step" id="step-7">
+    <h2><span class="n">7</span>Publish GitHub</h2>
+    <p>ทำข้อนี้หลังส่ง Store เข้าตรวจในข้อ 6 แล้วเท่านั้น</p>
+    <ul>
+      <li>เปิด PowerShell ที่โฟลเดอร์ repo และอยู่ที่แท็กของเวอร์ชันนั้น (เช่น <code>git checkout v1.6.0</code>)</li>
+      <li>ต้องล็อกอิน <code>gh</code> ไว้แล้ว</li>
+      <li>แก้ <code>$version</code> และ <code>$dir</code> ด้านบน (โฟลเดอร์ที่มีไฟล์ 3 ไฟล์จาก Artifacts) แล้ววางทั้งบล็อก</li>
+    </ul>
+    <div class="code-head"><span>PowerShell</span><button id="copy" type="button" hidden>คัดลอก</button></div>
+    <pre><code id="cmd">$version = "1.6.0"
+$dir = "C:\Downloads\borncompress"
+
+$env:GH_TOKEN = gh auth token
+.\scripts\publish-release.ps1 `
+  -Tag "v$version" `
+  -Version $version `
+  -Notes (Get-Content "release-notes\$version.md" -Raw) `
+  -Assets @(
+    (Join-Path $dir "BornCompress-Setup.msi")
+    (Join-Path $dir "latest.json")
+    (Join-Path $dir "BornCompress-FFmpeg-source.zip")
+  )</code></pre>
+  </section>
+
+  <section class="step trouble" id="trouble">
+    <h2>ถ้าติดปัญหา</h2>
+    <ul>
+      <li>มีหน้าให้ลงชื่อเข้าใช้ &rarr; ลงชื่อเข้าใช้ด้วยบัญชี Partner Center</li>
+      <li>มีหน้าให้ชำระเงิน &rarr; หยุดทันที การอัปเดตฟรี</li>
+      <li>อย่ากด Re-run workflow ที่แดงอยู่ ระหว่างที่ submission ยังอยู่ใน certification</li>
+    </ul>
+  </section>
+</main>
+<script>
+(function () {
+  var b = document.getElementById('copy');
+  var c = document.getElementById('cmd');
+  if (!b || !c || !navigator.clipboard) return;
+  b.hidden = false;
+  var label = b.textContent;
+  b.addEventListener('click', function () {
+    navigator.clipboard.writeText(c.textContent).then(function () {
+      b.textContent = 'คัดลอกแล้ว';
+    }, function () {
+      b.textContent = 'คัดลอกไม่สำเร็จ';
+    }).then(function () {
+      setTimeout(function () { b.textContent = label; }, 1500);
+    });
+  });
+})();
+</script>
+</body>
+</html>

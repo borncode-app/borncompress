@@ -5,6 +5,11 @@
 
 ---
 
+## 2026-12-29: Store uploads are manual until Partner Center API access works (1.6.0)
+
+- **Decision**: Upload each new version to the Microsoft Store by hand in Partner Center, following `docs/store-upload-guide/index.html` (Thai, with screenshots). After the submission is in certification, publish the GitHub release from the workflow run's artifacts with `scripts\publish-release.ps1`.
+- **Why**: In tag run `52517487471` (`v1.6.0`) the `store_submit` job fails with HTTP 403, so `publish` is skipped; a release must still reach both channels.
+- **Impact**: 1.6.0 was submitted to the Store by hand on 2026-12-29 and published to GitHub with `publish-release.ps1` from run `52517487471`'s artifacts. The guide is linked from `docs/build/build-and-release.md`, `docs/_index.md` and `CLAUDE.md`/`AGENTS.md`; workflow code, scripts and Store secrets are unchanged.
 
 ## 2026-12-29: Microsoft Store update notices and 1.6.0 release (1.6.0)
 

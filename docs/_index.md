@@ -47,6 +47,7 @@
 | Doc | Description |
 |-----|-------------|
 | `docs/build/build-and-release.md` [[docs/build/build-and-release]] | Cargo, `native\package.ps1`, WiX MSI, release workflow, MSIX, checklist |
+| [docs/store-upload-guide/index.html](store-upload-guide/index.html) | Manual Microsoft Store upload guide (Thai, with screenshots) |
 | `docs/testing/testing-strategy.md` [[docs/testing/testing-strategy]] | 57 cargo tests, fake FFmpeg, update tests, manual GUI/MSI/Store checklist |
 
 ## Reference

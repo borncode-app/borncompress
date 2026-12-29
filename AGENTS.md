@@ -64,6 +64,7 @@ borncompress/
 │   │   ├── ffmpeg.md            # FFmpeg usage, trim, frame extraction, parameters
 │   │   └── shell-extension.md   # Windows COM shell extension
 │   ├── build/build-and-release.md # Cargo, package, MSI (WiX), release workflow, MSIX
+│   ├── store-upload-guide/       # Manual Microsoft Store upload guide (Thai, HTML + images)
 │   ├── testing/testing-strategy.md # Rust tests + manual checklist
 │   ├── reference/
 │   │   ├── constants.md         # Tunable constants and Discord limits
@@ -174,6 +175,7 @@ When creating or significantly modifying a feature:
 
 ### Build
 - [[docs/build/build-and-release]] - Cargo, `native/package.ps1`, WiX MSI, release workflow, MSIX, checklist
+- [docs/store-upload-guide/index.html](docs/store-upload-guide/index.html) - manual Microsoft Store upload guide (Thai, screenshots)
 
 ### Testing
 - [[docs/testing/testing-strategy]] - cargo tests, fake FFmpeg, update/trim tests, manual checklist

@@ -14,6 +14,9 @@ COM server with `BORNCOMPRESS_STORE`, writes the unsigned full MSIX to
 `9PMWXT7BL0XF`, and runs `installer\test-store.ps1` against it. Store staging is
 isolated under `native\target\store`; do not run two Store builds concurrently.
 The same tag's release workflow builds the MSI and this Store MSIX together.
+To upload a version by hand in Partner Center (needed while `store_submit` fails
+with HTTP 403), follow the [Store upload guide](../store-upload-guide/index.html)
+(Thai, with screenshots).
 
 The Store package keeps the Partner Center identity `BornCode.BornCompress` /
 `CN=369F316D-294F-4334-91DE-2A537C3D1DC1`, workspace version `<version>.0`, a
@@ -421,6 +424,8 @@ Release steps for maintainers:
 git commit -am "chore: release v1.6.0"
 git tag v1.6.0
 git push origin main --tags
+# 6. if store_submit fails with HTTP 403: upload the Store MSIX by hand (docs/store-upload-guide/index.html),
+#    then after it is in certification publish GitHub with scripts\publish-release.ps1 from the run's artifacts
 ```
 
 ### Store and GitHub failure recovery
@@ -651,12 +656,13 @@ build run `python tools/lean-ffmpeg/scan-notice-sources.py` and `python tools/le
 (see `docs/integrations/ffmpeg.md`). The Dockerfile apt step retries up to five times.
 
 GitHub Actions run `52409009121` passed the lean `workflow_call` build, clean-build notice check,
-artifact handoff, Windows smoke test, workspace tests and MSI build. Still unproven on GitHub: the
-release `version` job (including the release-notes existence check) and secret gate, `actions/attest`
-attestation, the `--features store` test command, the `--features store` build and the new forbidden
-string scan in `test-store.ps1`, the Store steps (`build-store.ps1`, `test-store.ps1`,
-`msstore reconfigure`/`publish` and the pending-submission handling) and the draft-first GitHub
-publishing; these need a real tag run and a real Store submission.
+artifact handoff, Windows smoke test, workspace tests and MSI build. Tag run `52517487471` (`v1.6.0`)
+passed the release `version` job (including the release-notes existence check) and secret gate,
+`lean_ffmpeg`, and `build` (`--features store` tests, `build-store.ps1`, `test-store.ps1`,
+`latest.json`, `actions/attest`, and the `release-msi`, `release-latest-json` and `store-msix`
+artifacts). `store_submit` failed with HTTP 403, so `publish` was skipped and both the Store upload
+and the GitHub publish were done by hand. `msstore reconfigure`/`publish` and the workflow's
+`publish` job remain unproven on GitHub until Partner Center API access works.
 
 ## 5. Windows 11 modern context menu (MSIX)
 
@@ -686,7 +692,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 
 ## Release Checklist
 
-- [ ] **Lean FFmpeg and source:** the `Lean FFmpeg` workflow builds the lean GPL v2+ `ffmpeg.exe`, the clean-build notice check keeps `installer/licenses` unchanged, both SHA-256 outputs are verified in release, the release preflight passes (`-L` reports GPL version 2 or later; `-version` reports FFmpeg 9.1 with the configuration flags in the notices), and `verify-source-bundle.ps1` accepts `BornCompress-FFmpeg-source.zip`; the draft-first release publishes the source zip next to the MSI (GitHub run `52409009121` covered the lean build, notice check, artifact handoff, workspace tests and MSI build; version/secret gate, attestation, Store steps and publishing still need a real tag run)
+- [ ] **Lean FFmpeg and source:** the `Lean FFmpeg` workflow builds the lean GPL v2+ `ffmpeg.exe`, the clean-build notice check keeps `installer/licenses` unchanged, both SHA-256 outputs are verified in release, the release preflight passes (`-L` reports GPL version 2 or later; `-version` reports FFmpeg 9.1 with the configuration flags in the notices), and `verify-source-bundle.ps1` accepts `BornCompress-FFmpeg-source.zip`; the draft-first release publishes the source zip next to the MSI (GitHub run `52517487471` covered the lean build, notice check, version/secret gate, tests, MSI/MSIX builds, attestation and artifacts; `store_submit` returned HTTP 403, so the Store upload and GitHub publish were done by hand)
 - [ ] `cargo test --workspace --manifest-path native\Cargo.toml` passes; `cargo test --workspace --features store` also passes
 - [ ] `cargo clippy --workspace --all-targets --manifest-path native\Cargo.toml` and with `--features store` are clean
 - [ ] `.\native\package.ps1` succeeds (expect 39 files)
@@ -699,10 +705,10 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 - [ ] `cargo run --release --manifest-path native\Cargo.toml -p borncompress-bench --bin encode-bench` if encoding changed
 - [ ] MSIX version bumped with the app; elevated install trusts the cert, registers the sparse package, the Windows 11 right-click menu shows **Compress to ~19MB**, and clicking it opens Trim with the BornCompress icon in the taskbar (no gray placeholder)
 - [ ] Store secrets configured once (see **One-time Microsoft Store setup**) and client secret expiry recorded
-- [ ] After the first automated Store submission, screenshot captions and **What's new** text checked in Partner Center and corrected if needed
+- [ ] After the Store submission, screenshot captions and **What's new** text checked in Partner Center and corrected if needed
 - [ ] README/DESIGN screenshots refreshed if the UI changed
 - [ ] `release-notes/<version>.md` exists, is non-empty and has been reviewed; `release-notes/<version>-store.txt` is plain text within 1500 characters with no GitHub download links and is ready to paste into Partner Center **What's new**
-- [ ] Tag `vX.Y.Z` equal to `Cargo.toml` version; release workflow checks the release notes, builds MSI + Store MSIX, submits to the Store first and publishes MSI + latest.json + `BornCompress-FFmpeg-source.zip` to GitHub with the notes file; if GitHub publish fails after Store submission, finish it before Store certification ends
+- [ ] Tag `vX.Y.Z` equal to `Cargo.toml` version; release workflow checks the release notes, builds MSI + Store MSIX and uploads them as artifacts, submits to the Store first and publishes MSI + latest.json + `BornCompress-FFmpeg-source.zip` to GitHub with the notes file. While `store_submit` fails with HTTP 403, upload the MSIX by hand following the [Store upload guide](../store-upload-guide/index.html), then publish GitHub with `scripts\publish-release.ps1` from the run's artifacts; if GitHub publish fails after Store submission, finish it before Store certification ends
 - [ ] Scan the MSI downloaded from the GitHub Release (not a local build) on virustotal.com; add the real result, link and screenshot to the release notes, including any detections. README holds only the steps, no per-version results
 
 ## Release hooks
@@ -718,7 +724,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 
 ## Versioning
 
-`1.6.0` - The Microsoft Store build checks Microsoft Store updates at launch, shows `Update available`, installs with progress and cancel, reports per-type errors with `Details`/`HRESULT`, and shows `Updated to X.Y.Z` on any launch when a recorded pre-update version differs; it never contacts GitHub for updates or shows the star count. The notice first ships in 1.6.0, so it first helps when the Store release after 1.6.0 is available. The MSI/GitHub build is unchanged. Ships the lean GPL v2+ FFmpeg build (about 19 MB instead of about 105 MB), with notices and corresponding source, a 25 MB MSI (down from 50 MB in 1.5.15) and a 31 MB Store package (down from 62 MB), plus new brand artwork. Release notes now live in `release-notes/<version>.md`, with Store "What's new" text in `release-notes/<version>-store.txt`. (Store real-update verification is still a manual desktop check.)
+`1.6.0` - The Microsoft Store build checks Microsoft Store updates at launch, shows `Update available`, installs with progress and cancel, reports per-type errors with `Details`/`HRESULT`, and shows `Updated to X.Y.Z` on any launch when a recorded pre-update version differs; it never contacts GitHub for updates or shows the star count. The notice first ships in 1.6.0, so it first helps when the Store release after 1.6.0 is available. The MSI/GitHub build is unchanged. Ships the lean GPL v2+ FFmpeg build (about 19 MB instead of about 105 MB), with notices and corresponding source, a 25 MB MSI (down from 50 MB in 1.5.15) and a 31 MB Store package (down from 62 MB), plus new brand artwork. Release notes now live in `release-notes/<version>.md`, with Store "What's new" text in `release-notes/<version>-store.txt`. (Store real-update verification is still a manual desktop check.) 1.6.0 was submitted to the Store by hand on 2026-12-29 (the workflow's `store_submit` step returned HTTP 403), then published to GitHub with `scripts\publish-release.ps1` from run `52517487471`'s artifacts.
 
 `1.5.15` - The app icon fills its space, so it is as large as its neighbours in the right-click menu.
 
