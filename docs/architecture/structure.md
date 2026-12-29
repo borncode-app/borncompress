@@ -15,9 +15,10 @@ self-contained beside the executables by `windows-reactor-setup` and copied into
 ## Context Snapshot
 
 - Workspace members: `borncompress-core`, `borncompress-gui`, `borncompress-cli`, `borncompress-bench`
-- Pinned crates: `windows-reactor = "=0.101.0"`, `windows-pickers = "=0.101.0"`, `windows-sys = "=0.101.0"`
+- Pinned crates: `windows = "=0.101.0"`, `windows-reactor = "=0.101.0"`, `windows-pickers = "=0.101.0"`, `windows-sys = "=0.101.0"`
 - GUI screens: `Idle` → `Trim` (optional) → `Working` → `Done`; `ContentDialog` for over-5-minute
-  confirmation; `InfoBar` for errors; launch-only update banner
+  confirmation; `InfoBar` for errors; launch-only update banner (GitHub in the MSI build, Microsoft
+  Store in the `store`-feature build)
 - Worker threads stream events through `ComponentCompletion<Message>`; UI only updates on the UI thread
 - `Drop for CompressApp` cancels the worker, joins it and removes trim temp files before the process exits
 
@@ -52,11 +53,13 @@ native/
     │   │   ├── should_copy_source, default_output_path, load_default_output_dir / remember_output_dir, load_save_beside_video / remember_save_beside_video, TrimVolume, load_trim_volume / remember_trim_volume, copy_or_remux, remove_partial_output
     │   │   ├── EncodeJob, CancelFlag, run_ffmpeg, extract_frame
     │   │   └── env_flag (BORNCOMPRESS_* with legacy BORNCODE_* fallback)
-    │   ├── src/update.rs            # latest.json check, release API fallback, WinHTTP download, SHA-256, msiexec
+    │   ├── src/update.rs            # latest.json check, release API fallback, WinHTTP download, SHA-256, msiexec; pure Store state/finish/progress and may_start_update helpers
     │   └── tests/                   # cases.jsonl (43 parser cases), runner.rs, bin/fake_ffmpeg.rs
     ├── gui/                         # borncompress-gui -> BornCompress.exe
     │   ├── build.rs                 # self-contained runtime + rc.exe icon/version from CARGO_PKG_VERSION
+    │   ├── Cargo.toml               # store feature adds Store/WinRT/Recovery/Shell windows features only for Store builds
     │   └── src/main.rs              # CompressApp, update states, workers, pickers, dialogs
+    │   ├── src/store_update.rs      # store feature only: Store check, UI-thread request, progress, restart, debug simulation
     │   ├── src/trim.rs              # TrimState, timeline geometry, Trim view
     │   └── src/player.rs            # MediaPlayer frame server -> D3D11 swap chain
     ├── cli/                         # borncompress-cli -> BornCompress-cli.exe
@@ -87,11 +90,33 @@ native/
   can't open the file, `refresh_frame` debounces 160 ms and extracts a still with FFmpeg
   (`TrimPreviewReady`, guarded by session + generation). Apply stores `TrimRange` on the app; the
   FFmpeg command gets `-ss`/`-t` and the bitrate/warning use the selected duration.
-- **Update**: on `create`, a background thread calls `check_for_update(APP_VERSION)`. A newer
-  release shows `UpdateState::Available`; `InstallUpdate` downloads via WinHTTP to
-  `%TEMP%\BornCompressUpdate\BornCompress-Setup.msi`, verifies SHA-256, then `install_update` starts a
-  copy of the CLI that runs `msiexec /i … /passive /norestart`, and the window closes. The MSI (success) or
-  the CLI copy (failure) reopens the app; `Startup.update` carries the result.
+- **Update (shared states)**: `UpdateState` is `Downloading { percent }` or `Failed(UpdateFailure)`
+  in both builds, with `Available(UpdateInfo)` only in the MSI build and `StoreAvailable` only in
+  the Store build. `UpdateFailure` carries the InfoBar message and `Details` text.
+- **Update (MSI / GitHub build, `cfg(not(feature = "store"))`)**: on `create`, a background thread
+  calls `check_for_update(APP_VERSION)`. A newer release shows `UpdateState::Available`;
+  `InstallUpdate` checks `may_start_update` (not `Screen::Working`), downloads via WinHTTP to
+  `%TEMP%\BornCompressUpdate\BornCompress-Setup.msi`, verifies SHA-256, then `install_update`
+  starts a copy of the CLI that runs `msiexec /i … /passive /norestart`, and the window closes. The
+  MSI (success) or the CLI copy (failure) reopens the app; `Startup.update` carries the result.
+- **Update (Store build, `cfg(feature = "store")`)**: on `create`, `context.run_window` obtains the
+  real HWND on the UI thread and spawns a worker that initializes MTA COM and calls
+  `StoreContext::GetDefault()` + `IInitializeWithWindow::Initialize(HWND)` +
+  `GetAppAndOptionalStorePackageUpdatesAsync()` (10 s timeout via `when` + channel). Any failure or
+  timeout is silent. Available updates produce `Message::StoreUpdateFound(StoreUpdate)` →
+  `UpdateState::StoreAvailable` (`Update available`, no version because the API does not provide a
+  target version). `InstallUpdate` uses the same `may_start_update` guard, then `context.run_window`
+  runs on the UI thread: `IInitializeWithWindow::Initialize(HWND)`,
+  `RegisterApplicationRestart("--updated", RESTART_NO_CRASH | RESTART_NO_HANG)`, builds an
+  `IIterable<StorePackageUpdate>` and calls `RequestDownloadAndInstallStorePackageUpdatesAsync`,
+  attaching a progress handler. The `IAsyncOperationWithProgress` (which is `Send`) moves to a
+  worker that `join()`s it and sends `StoreUpdateFinished(store_update_finish(overall_state))`.
+  Progress maps `StorePackageUpdateStatus.PackageDownloadProgress` through
+  `StoreUpdateState::percent` / `store_update_percent` into `UpdateProgress`. `Completed` closes the
+  window; Windows restarts the app with `--updated` when an update requires it; `Canceled` returns
+  to `StoreAvailable`; failure states show `UpdateFailure::store` and clear the pending update.
+  GitHub update check/download/msiexec, `StarsLoaded`/star requests and `--update-failed` are
+  cfg-gated out of this build; Store modules/features are cfg-gated out of the MSI build.
 - **Cancellation**: `CancelFlag` is an `Arc<AtomicBool>` watched by a helper thread in `run_ffmpeg`;
   it kills the child and the worker removes the partial output before emitting `Cancelled`.
 - **Close with the dialog open**: WinUI crashes if the window closes while a `ContentDialog` is open.
@@ -106,6 +131,10 @@ native/
 - Picker requests go through `windows_pickers::…::request(context, …)`, not modal calls inline.
 - Background work uses `std::thread` with `context.completion()`. Progress callbacks clone the
   `ComponentCompletion`; no UI object is touched off-thread.
+- Store Windows Runtime calls that require the UI thread or an owner window
+  (`IInitializeWithWindow`, `RequestDownloadAndInstallStorePackageUpdatesAsync`,
+  `RegisterApplicationRestart`) run inside `context.run_window`; the launch check and operation
+  wait run on workers, and only messages reach the UI.
 - FFmpeg stderr is read with `read_until(b'\r')` and split on both `\r` and `\n`.
 
 ## Key Files
@@ -113,8 +142,9 @@ native/
 | File | Role |
 | --- | --- |
 | `native/crates/core/src/lib.rs` | Compression rules, trim args, FFmpeg runner, duration/progress parser, frame extraction |
-| `native/crates/core/src/update.rs` | Release check, manifest parsing, WinHTTP download, SHA-256, install |
-| `native/crates/gui/src/main.rs` | WinUI 3 window, states, trim UI, update banner, pickers, drag-drop |
+| `native/crates/core/src/update.rs` | GitHub release check, manifest parsing, WinHTTP download, SHA-256, install; pure Store state/finish/progress and `may_start_update` helpers |
+| `native/crates/gui/src/main.rs` | WinUI 3 window, states, trim UI, shared update banner, pickers, drag-drop |
+| `native/crates/gui/src/store_update.rs` | Store-build-only update check, UI-thread request, progress, restart registration, debug simulation |
 | `native/crates/gui/build.rs` | Stages runtime, embeds BornCompress icon/version resource |
 | `native/crates/cli/src/main.rs` | `BornCompress-cli.exe` |
 | `native/package.ps1` | Build and stage `dist\` (39 files; FFmpeg payload) |

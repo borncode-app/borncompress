@@ -71,16 +71,23 @@
 
 | String | Context |
 | --- | --- |
-| `Version {version} is available` | Newer GitHub Release found |
-| `Install update` | Button; downloads MSI, verifies SHA-256, runs msiexec and closes |
+| `Version {version} is available` | Newer GitHub Release found (MSI build only) |
+| `Update available` | Microsoft Store update found (Store build only; no version because the Store API does not expose a target version) |
+| `Install update` | Button; MSI build downloads MSI, verifies SHA-256, runs msiexec and closes; Store build requests download/install from Microsoft Store (Windows shows consent dialogs) and closes on completion |
 | `Later` | Subtle button; dismisses until next launch |
-| `Downloading update… {percent}%` | Download progress |
-| `Couldn't install the update` | Error InfoBar title |
-| `Check your connection, or download the installer from GitHub.` | Error InfoBar message |
+| `Downloading update… {percent}%` | Download/install progress in both builds (`PackageDownloadProgress` 0–1 for Store) |
+| `Couldn't install the update` | Error InfoBar title in both builds |
+| `Check your connection, or download the installer from GitHub.` | MSI build error InfoBar message |
+| `Check your connection, or update from the Microsoft Store.` | Store build error InfoBar message |
 | `Details` | Expander header for the raw error |
-| `Updated to {version}` | Success InfoBar after the installer reopens the app |
-| `Couldn't install the update` / `Try again, or download the installer from GitHub.` | Error InfoBar after setup failed or permission was refused |
-| `Windows Installer error {code}` | `Details` of that error |
+| `Updated to {version}` | Success InfoBar after the MSI installer or Windows Store update restarts the app with `--updated` |
+| `Try again, or download the installer from GitHub.` | MSI build error InfoBar after setup failed or permission was refused |
+| `Windows Installer error {code}` | `Details` of that MSI failure |
+| `Battery level is too low.` | Store `Details` when the update state is `ErrorLowBattery` |
+| `Wi-Fi is recommended for this update.` | Store `Details` when the update state is `ErrorWiFiRecommended` |
+| `Connect to Wi-Fi to install this update.` | Store `Details` when the update state is `ErrorWiFiRequired` |
+| `The Microsoft Store couldn't install the update.` | Store `Details` for `OtherError` or an unknown state |
+| `Couldn't start the update.` | Store `Details` when the UI-thread request could not be queued |
 
 ## Errors (`InfoBar` title / message; raw details under `Details`)
 

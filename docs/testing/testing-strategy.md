@@ -10,16 +10,21 @@ The workspace tests run without real FFmpeg: a small `fake-ffmpeg` binary stands
 and behaves based on the input file's content. `cargo test --workspace` covers bitrate math, trim
 command construction, duration/progress parsing (43 recorded cases), the FFmpeg runner (progress,
 cancel, failure cleanup), copy/remux, frame extraction, update manifest/version parsing, WinHTTP
-release-check and MSI download (against a local TCP server), the ~19MB target/copy threshold, and
-CLI argument parsing.
+release-check and MSI download (against a local TCP server), pure Store update state/progress/
+finish/`may_start_update` mapping, the ~19MB target/copy threshold, and CLI argument parsing.
+The Store update API itself requires a packaged Store install and a real available update, so it
+is verified manually (see Manual Checks), not in unit tests.
 
 ## Context Snapshot
 
-- **43 tests**: 23 core unit + 12 core integration + 5 GUI unit + 3 CLI argument tests
+- **56 tests**: 33 core unit + 12 core integration + 8 GUI unit + 3 CLI argument tests
 - Core unit tests: `native/crates/core/src/lib.rs`, `native/crates/core/src/update.rs`
 - Core integration tests: `native/crates/core/tests/runner.rs` with `tests/bin/fake_ffmpeg.rs`
-- Update tests spin up a `TcpListener` on `127.0.0.1` and exercise WinHTTP check/download/SHA-256
-- GUI, MSI and the shell extension are verified manually (screenshots, UI Automation, msiexec)
+- Update tests spin up a `TcpListener` on `127.0.0.1` and exercise WinHTTP check/download/SHA-256;
+  Store mapping tests cover every `StorePackageUpdateState` including unknown raw values, progress
+  clamping/rounding, failure details and the `may_start_update` guard
+- GUI, MSI, the Store API flow and the shell extension are verified manually (screenshots, UI
+  Automation, msiexec, a packaged Store update)
 
 ## When to Read This
 
@@ -36,15 +41,19 @@ CLI argument parsing.
 
 ```powershell
 cargo test --workspace --manifest-path native\Cargo.toml
+cargo test --workspace --features store --manifest-path native\Cargo.toml
 cargo test -p borncompress-core --manifest-path native\Cargo.toml -- --nocapture
 cargo clippy --workspace --all-targets --manifest-path native\Cargo.toml
+cargo clippy --workspace --all-targets --features store --manifest-path native\Cargo.toml
 ```
 
 ## Test Layout
 
 ```text
 native/crates/core/src/lib.rs            # unit tests: bitrate, commands, trim, duration/progress, copy, cleanup
-native/crates/core/src/update.rs         # version/manifest parsing, local WinHTTP check + download tests
+native/crates/core/src/update.rs         # version/manifest parsing, local WinHTTP check + download, Store state/finish/progress/guard tests
+native/crates/gui/src/main.rs            # startup args, explorer args; store feature gates Store update messages
+native/crates/gui/src/store_update.rs    # Store-only check/request/progress/restart; debug simulation
 native/crates/core/tests/cases.jsonl     # 43 recorded parse_ffmpeg_time cases
 native/crates/core/tests/runner.rs       # integration tests with fake-ffmpeg
 native/crates/core/tests/bin/fake_ffmpeg.rs
@@ -80,7 +89,8 @@ Behaviour comes from the input file content (parallel-safe, no env vars):
 | 19 MB limit | `normal_nvenc_overshoot_fits_without_a_retry`, `oversized_nvenc_output_is_retried_with_x264`, `oversized_x264_output_is_retried_at_a_lower_bitrate`, `output_that_cannot_fit_fails_and_is_removed` |
 | Frame extraction | `extract_frame_writes_preview_and_reports_failures` |
 | Trim geometry / video fit | `timeline_round_trips_and_clamps`, `timeline_survives_missing_size_and_duration`, `snap_matches_displayed_tenths_and_keeps_exact_end`, `fit_letterboxes_and_pillarboxes` |
-| Update | `parses_and_compares_versions`, `parses_manifest_and_rejects_incomplete`, `update_check_reads_release_and_manifest`, `download_verifies_checksum_and_reports_progress` |
+| Update (GitHub) | `parses_and_compares_versions`, `parses_manifest_and_rejects_incomplete`, `update_check_reads_release_and_manifest`, `download_verifies_checksum_and_reports_progress`, `restart_codes_count_as_installed` |
+| Update (Store pure logic) | `store_update_states_map_all_values_and_unknowns`, `store_update_progress_is_clamped_and_rounded`, `store_update_finish_handles_every_state`, `updates_cannot_start_while_working` |
 | CLI args / names | `parses_positional_and_flags`, `help_and_version_flags`, `default_output_names` (`_compressed_19mb.mp4`) |
 
 ## Manual Checks
@@ -112,9 +122,28 @@ Run `dist\BornCompress.exe` after `.\native\package.ps1`:
 - [ ] Light/dark (`BORNCOMPRESS_THEME=light|dark` QA override) and long Thai/Unicode paths.
 - [ ] Trim: Space plays and pauses right after opening and after clicking the video, the track and moving the
       window; on a focused button it doesn't press it. A dragged handle leaves the playhead and lands on it.
-- [ ] Update: with `BORNCOMPRESS_UPDATE_FEED` pointing to a mock `latest.json`, banner shows
+- [ ] Update (MSI build): with `BORNCOMPRESS_UPDATE_FEED` pointing to a mock `latest.json`, banner shows
       `Version X is available`; `Install update` downloads, verifies SHA-256, launches msiexec and
       closes; a bad checksum shows the update error InfoBar.
+- [ ] Update (Store UI, debug build): build/run `cargo run --manifest-path native\Cargo.toml -p borncompress-gui --features store`
+      with `BORNCOMPRESS_STORE_UPDATE_SIMULATE=1`; the banner shows `Update available` with no version and
+      `Install update` / `Later`; `Install update` shows `Downloading update… NN%` + progress bar and returns
+      to the banner; `Later` hides it until restart; the banner is not shown and Install cannot start during
+      compression/trim export (`Screen::Working`). The release Store exe must not contain the simulate env var.
+- [ ] Store real update (manual, requires signed Store package in a private audience/flight and a newer
+      Store version): install the signed package, confirm no banner when offline/no update and no crash;
+      with the newer version available, launch shows `Update available`; `Install update` shows Windows
+      download/install consent; declining returns to the banner; completing closes the app and Windows
+      reopens the updated package with `Updated to X.Y.Z` when an update restart is required (Microsoft
+      restarts an app registered for restart only if it ran at least 60 seconds; if Windows does not
+      restart, the next launch is the updated version); low-battery/Wi-Fi/other failures show
+      `Couldn't install the update` / `Check your connection, or update from the Microsoft Store.` with
+      `Details`. Also verify the Store check is silent with no package identity (unpackaged debug build
+      without the simulate env var) and that the Store package still lists only the `runFullTrust`
+      capability.
+- [ ] Store release builds: verify the Store exe has no GitHub update URLs (`latest.json`,
+      `api.github.com/repos/.../releases`) or `msiexec`/`BornCompress-update` strings, and the MSI exe has
+      no Store API/`RegisterApplicationRestart`/debug-simulate strings; see `docs\build\build-and-release.md`.
 - [ ] MSI: run elevated (`msiexec /i installer\out\BornCompress-Setup.msi /passive` and accept UAC)
       installs 49 files to `C:\Program Files\BornCompress`, Public Desktop + All Users Start Menu
       shortcuts, uninstall entry, `HKLM\Software\BornCompress\InstallDir`, signer cert in

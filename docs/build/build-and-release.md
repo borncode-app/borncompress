@@ -24,14 +24,41 @@ full-trust desktop entry and its own COM class `50CDFC35-0245-41B7-9346-AD24B7C6
 `FFmpeg-notice.txt` pointing to
 `https://github.com/borncode-app/borncompress/releases/tag/v<version>` and
 `.../releases/download/v<version>/BornCompress-FFmpeg-source.zip` (no gyan.dev
-pointer). Store builds omit the CLI and skip startup GitHub update and star
-requests; only the Store handles updates.
+pointer). Store builds omit the CLI, never contact GitHub for updates, never run
+`msiexec`, and disable the GitHub star count; only the Microsoft Store handles
+updates. On launch, the Store build checks Microsoft Store updates on a worker
+(`StoreContext.GetDefault` + `GetAppAndOptionalStorePackageUpdatesAsync`, 10 s
+timeout, all failures/timeouts silent) and shows `Update available` with
+`Install update` / `Later` (no version number: the Store API does not expose the
+target version). `Install update` is blocked while compressing/trimming export,
+associates the window with `IInitializeWithWindow` on the UI thread, calls
+`RegisterApplicationRestart("--updated", RESTART_NO_CRASH | RESTART_NO_HANG)`,
+runs `RequestDownloadAndInstallStorePackageUpdatesAsync` on the UI thread (Windows
+shows consent dialogs), shows progress in the existing update progress UI, and
+maps every `StorePackageUpdateState` without crashing. On `Completed` the window
+closes; when Windows restarts the app for an update, the registered `--updated`
+argument produces `Updated to X.Y.Z`. Microsoft documents that automatic restart
+only happens if the app ran for at least 60 seconds before closing. `Canceled`
+returns to `Update available`; low-battery, Wi-Fi recommended/required, other
+and unknown states show `Couldn't install the update` with
+`Check your connection, or update from the Microsoft Store.` and a state detail.
+The `store` feature adds only the extra `windows` features
+(`Foundation_Collections`, `Services_Store`, `Win32_System_Recovery`,
+`Win32_System_WinRT`, `Win32_UI_Shell`) to the GUI; all existing crate pins stay
+`=0.101.0`. The Store manifest needs no new capability: `test-store.ps1` already
+restricts capabilities to exactly `rescap:Capability Name="runFullTrust"`, which
+covers these full-trust package update APIs. The notice first ships in 1.6.0, so
+it first helps when the Store release after 1.6.0 becomes available (prompting
+users on 1.6.0 to update). Debug builds with `--features store` accept
+`BORNCOMPRESS_STORE_UPDATE_SIMULATE=1` for UI screenshots without the Store API;
+release builds have no simulation code or env-var string.
 
 `installer\test-store.ps1` checks the Store identity, workspace package version,
 full-trust manifest, Store COM class, absence of installer files and
 `GPL-3.0.txt`, fails if `unvirtualizedResources` or `AllowExternalContent` is
 present, restricts manifest capabilities to exactly `rescap:Capability
-Name="runFullTrust"`, checks both notices byte-for-byte against
+Name="runFullTrust"` (also sufficient for the Store update APIs; no new capability
+was added), checks both notices byte-for-byte against
 `installer\licenses` and the release/source pointer for that version, and
 extracts and runs the packaged `ffmpeg.exe` to require GPL v2 or later, FFmpeg
 9.1, the pinned lean configuration flags (including `--enable-gpl`,
@@ -98,11 +125,16 @@ deliberately and rerun the UI checklist.
 
 ```powershell
 cargo test --workspace --manifest-path native\Cargo.toml
+cargo test --workspace --features store --manifest-path native\Cargo.toml
 ```
 
-43 tests: 23 core unit (bitrate, target/output name, settings, trim command, duration parsing, 43 recorded
-`parse_ffmpeg_time` cases, copy/cleanup, update manifest/version + local WinHTTP check/download), 12 core
-integration tests with `fake-ffmpeg`, 5 GUI unit tests, 3 CLI argument tests.
+56 tests total (the `store` feature keeps the same pure tests and builds the Store-gated GUI):
+33 core unit (bitrate, target/output name, settings, trim command, duration parsing, 43 recorded
+`parse_ffmpeg_time` cases, copy/cleanup, update manifest/version + local WinHTTP check/download,
+and 4 pure Store state/progress/finish/`may_start_update` tests), 12 core integration tests with
+`fake-ffmpeg`, 8 GUI unit tests, 3 CLI argument tests. The real Store API check/install and restart
+behavior require a packaged Store install and a real available update; see the manual checklist in
+`docs\testing\testing-strategy.md`.
 
 ## 2. Stage the app (`native\package.ps1`)
 
@@ -622,6 +654,8 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 - [ ] `.\installer\build-msi.ps1` succeeds (49 files installed); elevated install/uninstall is clean; click through install, maintenance and uninstall
 - [ ] `.\installer\build-store.ps1` succeeds and `.\installer\test-store.ps1 installer\out\BornCompress-<version>-x64.msix` passes with the lean `ffmpeg.exe`; package version, manifest capability/restriction checks, both notices, release/source pointer and GPL v2+ binary check pass
 - [ ] Smoke test `dist\BornCompress.exe` (empty, pick/drop, trim + apply + compress to ~19MB, Save to remembered across restart, copy path, Done `Show in folder` selects the output in its real folder even when the path has spaces, cancel, close mid-encode, long warning, error details, light/dark, update banner with local feed)
+- [ ] Store build: debug build with `--features store` and `BORNCOMPRESS_STORE_UPDATE_SIMULATE=1` shows `Update available` / fake progress / return to banner; release `native\target\store\release\BornCompress.exe` has no `latest.json`, `api.github.com/repos/.../releases`, `msiexec`, `BornCompress-update`, `BORNCOMPRESS_STORE_UPDATE_SIMULATE`, or `BornCompressUpdate` strings; MSI `native\target\release\BornCompress.exe` has no Store API/`RegisterApplicationRestart` strings
+- [ ] Store real update (manual, requires Store package in a private audience/flight and a newer Store version): launch shows `Update available`; `Install update` shows Windows consent dialogs and progress; decline returns to banner; complete closes/restarts the app and shows `Updated to X.Y.Z` (system restarts only if the app ran at least 60 s); errors show the Store error InfoBar with `Details`; no banner/crash offline or without package identity; Store manifest still only `runFullTrust`
 - [ ] Smoke test `dist\BornCompress-cli.exe` (copy path, encode, `--yes`, `--version`, error codes)
 - [ ] `cargo run --release --manifest-path native\Cargo.toml -p borncompress-bench --bin encode-bench` if encoding changed
 - [ ] MSIX version bumped with the app; elevated install trusts the cert, registers the sparse package, the Windows 11 right-click menu shows **Compress to ~19MB**, and clicking it opens Trim with the BornCompress icon in the taskbar (no gray placeholder)
@@ -643,6 +677,8 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
   and be newer than every published tag.
 
 ## Versioning
+
+`1.6.0` - The Microsoft Store build checks Microsoft Store updates at launch, shows `Update available`, installs with progress, and reopens as `Updated to X.Y.Z`; it never contacts GitHub for updates or shows the star count. The notice first ships in 1.6.0, so it first helps when the Store release after 1.6.0 is available. The MSI/GitHub build is unchanged. (Store real-update verification is still a manual desktop check.)
 
 `1.5.15` - The app icon fills its space, so it is as large as its neighbours in the right-click menu.
 

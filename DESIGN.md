@@ -141,11 +141,15 @@ The BornCompress wordmark stays inside the brand PNG/SVG assets.
 - **Error**: InfoBar at the top of the current state; raw stderr in a collapsed `Details`
   Expander (selectable). Closing the InfoBar dismisses it.
 - **Update banner** (launch check only, shown in idle, done and Trim, where it sits above the command row and
-  the video shrinks instead of the window growing): `Version X.Y.Z is available` with
+  the video shrinks instead of the window growing): MSI/GitHub build shows `Version X.Y.Z is available`;
+  Store build shows `Update available` (the Store API does not expose a target version). Both use
   `Install update` + `Later`; while downloading `Downloading update… NN%` + progress bar; failures
-  show an InfoBar `Couldn't install the update` with `Details`.
-- **After an update**: the app reopens with a closable success InfoBar `Updated to X.Y.Z`, or the error
-  InfoBar `Couldn't install the update`. Choosing a video clears either one.
+  show an InfoBar `Couldn't install the update` with `Details` (`Check your connection, or download the
+  installer from GitHub.` for MSI, `Check your connection, or update from the Microsoft Store.` for Store).
+  The Store banner is hidden and Install is blocked during compression/trim export.
+- **After an update**: the app reopens with a closable success InfoBar `Updated to X.Y.Z` (MSI installer or
+  Windows restarting the Store app with `--updated`), or the error InfoBar `Couldn't install the update`.
+  Choosing a video clears either one.
 
 ---
 
@@ -164,7 +168,8 @@ the text begins, so text never sits on artwork.
 - No explanation of internals the user did not ask for (copy vs re-encode, bitrate formulas).
 - Errors state what happened + one next step; raw output stays under `Details`.
 - Trim copy is data only (`0:39.5`, `10.0 s`).
-- Update copy is status + action (`Version 2.0.0 is available`, `Install update`, `Later`).
+- Update copy is status + action (`Version 2.0.0 is available` in the GitHub build, `Update available` in
+  the Store build, `Install update`, `Later`).
 
 Removed from the earlier builds: the old tagline, `Status: Ready`, prefix `Status:`, `BornCode •`
 dialog titles, success/`Copied without re-encoding.` message boxes, the missing-file dialog, raw
