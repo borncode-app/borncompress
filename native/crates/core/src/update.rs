@@ -198,6 +198,106 @@ pub fn is_newer_version(latest: &str, current: &str) -> bool {
     }
 }
 
+/// The Store package update states, including unknown raw values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoreUpdateState {
+    Pending,
+    Downloading,
+    Deploying,
+    Completed,
+    Canceled,
+    OtherError,
+    LowBattery,
+    WiFiRecommended,
+    WiFiRequired,
+    Unknown(i32),
+}
+
+impl StoreUpdateState {
+    pub fn from_raw(raw: i32) -> Self {
+        match raw {
+            0 => Self::Pending,
+            1 => Self::Downloading,
+            2 => Self::Deploying,
+            3 => Self::Completed,
+            4 => Self::Canceled,
+            5 => Self::OtherError,
+            6 => Self::LowBattery,
+            7 => Self::WiFiRecommended,
+            8 => Self::WiFiRequired,
+            other => Self::Unknown(other),
+        }
+    }
+
+    /// Download/install progress for active states; terminal states report no progress.
+    pub fn percent(self, progress: f64) -> Option<u32> {
+        matches!(
+            self,
+            Self::Pending | Self::Downloading | Self::Deploying | Self::Completed
+        )
+        .then(|| store_update_percent(progress))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoreUpdateFailure {
+    LowBattery,
+    WiFiRecommended,
+    WiFiRequired,
+    Other,
+}
+
+impl StoreUpdateFailure {
+    pub fn details(self) -> &'static str {
+        match self {
+            Self::LowBattery => "Battery level is too low.",
+            Self::WiFiRecommended => "Wi-Fi is recommended for this update.",
+            Self::WiFiRequired => "Connect to Wi-Fi to install this update.",
+            Self::Other => "The Microsoft Store couldn't install the update.",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoreUpdateFinish {
+    Installed,
+    Canceled,
+    Failed(StoreUpdateFailure),
+}
+
+/// Maps the final `StorePackageUpdateState` of a request to the GUI outcome.
+pub fn store_update_finish(raw_state: i32) -> StoreUpdateFinish {
+    match StoreUpdateState::from_raw(raw_state) {
+        StoreUpdateState::Completed => StoreUpdateFinish::Installed,
+        StoreUpdateState::Canceled => StoreUpdateFinish::Canceled,
+        StoreUpdateState::LowBattery => StoreUpdateFinish::Failed(StoreUpdateFailure::LowBattery),
+        StoreUpdateState::WiFiRecommended => {
+            StoreUpdateFinish::Failed(StoreUpdateFailure::WiFiRecommended)
+        }
+        StoreUpdateState::WiFiRequired => {
+            StoreUpdateFinish::Failed(StoreUpdateFailure::WiFiRequired)
+        }
+        StoreUpdateState::OtherError
+        | StoreUpdateState::Pending
+        | StoreUpdateState::Downloading
+        | StoreUpdateState::Deploying
+        | StoreUpdateState::Unknown(_) => StoreUpdateFinish::Failed(StoreUpdateFailure::Other),
+    }
+}
+
+/// Converts a 0.0-1.0 Store progress value into a clamped whole percentage.
+pub fn store_update_percent(progress: f64) -> u32 {
+    if progress.is_nan() {
+        return 0;
+    }
+    (progress.clamp(0.0, 1.0) * 100.0).round() as u32
+}
+
+/// An update must not start while compression or trim export is running.
+pub fn may_start_update(working: bool) -> bool {
+    !working
+}
+
 /// Downloads the MSI to `dest`, verifies SHA-256 when provided, and reports 0–100.
 pub fn download_update(
     info: &UpdateInfo,
@@ -575,6 +675,87 @@ mod tests {
         assert_eq!(info.size, 42);
         assert!(parse_manifest(r#"{"version":"1.5.0"}"#).is_none());
         assert!(parse_manifest("not json").is_none());
+    }
+
+    #[test]
+    fn store_update_states_map_all_values_and_unknowns() {
+        let states = [
+            (0, StoreUpdateState::Pending),
+            (1, StoreUpdateState::Downloading),
+            (2, StoreUpdateState::Deploying),
+            (3, StoreUpdateState::Completed),
+            (4, StoreUpdateState::Canceled),
+            (5, StoreUpdateState::OtherError),
+            (6, StoreUpdateState::LowBattery),
+            (7, StoreUpdateState::WiFiRecommended),
+            (8, StoreUpdateState::WiFiRequired),
+            (9, StoreUpdateState::Unknown(9)),
+            (-1, StoreUpdateState::Unknown(-1)),
+        ];
+        for (raw, expected) in states {
+            assert_eq!(StoreUpdateState::from_raw(raw), expected);
+            assert_eq!(
+                expected.percent(0.5),
+                match expected {
+                    StoreUpdateState::Pending
+                    | StoreUpdateState::Downloading
+                    | StoreUpdateState::Deploying
+                    | StoreUpdateState::Completed => Some(50),
+                    _ => None,
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn store_update_progress_is_clamped_and_rounded() {
+        assert_eq!(store_update_percent(f64::NAN), 0);
+        assert_eq!(store_update_percent(-1.0), 0);
+        assert_eq!(store_update_percent(0.0), 0);
+        assert_eq!(store_update_percent(0.425), 43);
+        assert_eq!(store_update_percent(0.8), 80);
+        assert_eq!(store_update_percent(1.0), 100);
+        assert_eq!(store_update_percent(1.5), 100);
+        assert_eq!(store_update_percent(f64::INFINITY), 100);
+        assert_eq!(store_update_percent(f64::NEG_INFINITY), 0);
+    }
+
+    #[test]
+    fn store_update_finish_handles_every_state() {
+        assert_eq!(store_update_finish(3), StoreUpdateFinish::Installed);
+        assert_eq!(store_update_finish(4), StoreUpdateFinish::Canceled);
+        assert_eq!(
+            store_update_finish(6),
+            StoreUpdateFinish::Failed(StoreUpdateFailure::LowBattery)
+        );
+        assert_eq!(
+            store_update_finish(7),
+            StoreUpdateFinish::Failed(StoreUpdateFailure::WiFiRecommended)
+        );
+        assert_eq!(
+            store_update_finish(8),
+            StoreUpdateFinish::Failed(StoreUpdateFailure::WiFiRequired)
+        );
+        for raw in [0, 1, 2, 5, 9, -1] {
+            assert_eq!(
+                store_update_finish(raw),
+                StoreUpdateFinish::Failed(StoreUpdateFailure::Other)
+            );
+        }
+        for failure in [
+            StoreUpdateFailure::LowBattery,
+            StoreUpdateFailure::WiFiRecommended,
+            StoreUpdateFailure::WiFiRequired,
+            StoreUpdateFailure::Other,
+        ] {
+            assert!(!failure.details().is_empty());
+        }
+    }
+
+    #[test]
+    fn updates_cannot_start_while_working() {
+        assert!(!may_start_update(true));
+        assert!(may_start_update(false));
     }
 
     #[test]

@@ -15,8 +15,10 @@ use std::time::{Duration, Instant};
 pub mod update;
 
 pub use update::{
-    INSTALL_UPDATE_ARG, UPDATE_FAILED_ARG, UPDATE_REPO, UPDATED_ARG, UpdateInfo, check_for_update,
-    download_update, fetch_repo_stars, format_count, install_and_report, install_update,
+    INSTALL_UPDATE_ARG, StoreUpdateFailure, StoreUpdateFinish, StoreUpdateState, UPDATE_FAILED_ARG,
+    UPDATE_REPO, UPDATED_ARG, UpdateInfo, check_for_update, download_update, fetch_repo_stars,
+    format_count, install_and_report, install_update, may_start_update, store_update_finish,
+    store_update_percent,
 };
 
 /// Hard output limit: 19 MB, under Discord's 20 MB free upload limit.
