@@ -349,23 +349,63 @@ impl ActivityLock {
 
 type Settings = serde_json::Map<String, serde_json::Value>;
 
-/// Missing or damaged settings read as empty.
-fn read_settings(settings: &Path) -> Settings {
+/// Serializes settings reads and writes across windows. Best effort when the lock file cannot be opened.
+fn settings_lock(settings: &Path, shared: bool) -> Option<fs::File> {
+    if let Some(parent) = settings
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
+        let _ = fs::create_dir_all(parent);
+    }
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(settings.with_extension("lock"))
+        .ok()?;
+    let result = if shared {
+        file.lock_shared()
+    } else {
+        file.lock()
+    };
+    result.ok()?;
+    Some(file)
+}
+
+fn read_settings_unlocked(settings: &Path) -> Settings {
     fs::read_to_string(settings)
         .ok()
         .and_then(|raw| serde_json::from_str(&raw).ok())
         .unwrap_or_default()
 }
 
+/// Missing or damaged settings read as empty.
+fn read_settings(settings: &Path) -> Settings {
+    let _lock = settings_lock(settings, true);
+    read_settings_unlocked(settings)
+}
+
 /// Changes some settings and keeps the others.
 fn update_settings(settings: &Path, edit: impl FnOnce(&mut Settings)) -> Result<(), CoreError> {
-    if let Some(parent) = settings.parent() {
+    modify_settings(settings, edit).map(|_| ())
+}
+
+fn modify_settings<T>(
+    settings: &Path,
+    edit: impl FnOnce(&mut Settings) -> T,
+) -> Result<T, CoreError> {
+    if let Some(parent) = settings
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+    {
         fs::create_dir_all(parent)?;
     }
-    let mut values = read_settings(settings);
-    edit(&mut values);
+    let _lock = settings_lock(settings, false);
+    let mut values = read_settings_unlocked(settings);
+    let result = edit(&mut values);
     fs::write(settings, serde_json::Value::Object(values).to_string())?;
-    Ok(())
+    Ok(result)
 }
 
 fn read_default_output_dir(settings: &Path) -> Option<PathBuf> {
@@ -475,11 +515,19 @@ fn write_trim_volume(settings: &Path, volume: TrimVolume) -> Result<(), CoreErro
 
 const STORE_UPDATE_VERSION_KEY: &str = "store_update_version";
 
-fn read_store_update_version(settings: &Path) -> Option<String> {
-    read_settings(settings)
+fn activity_lock_path(settings: &Path) -> PathBuf {
+    settings.with_file_name("activity.lock")
+}
+
+fn store_update_version_in(values: &Settings) -> Option<String> {
+    values
         .get(STORE_UPDATE_VERSION_KEY)
         .and_then(serde_json::Value::as_str)
         .map(str::to_owned)
+}
+
+fn read_store_update_version(settings: &Path) -> Option<String> {
+    store_update_version_in(&read_settings(settings))
 }
 
 fn write_store_update_version(settings: &Path, version: Option<&str>) -> Result<(), CoreError> {
@@ -498,18 +546,44 @@ pub fn load_store_update_version() -> Option<String> {
     settings_file().and_then(|path| read_store_update_version(&path))
 }
 
-fn take_store_update_version_at(settings: &Path) -> Option<String> {
-    let version = read_store_update_version(settings)?;
-    let _ = write_store_update_version(settings, None);
-    Some(version)
+fn clear_stale_store_update_version_at(settings: &Path, current: &str) {
+    // Another window installing an update holds the exclusive activity lock and needs the record.
+    let Ok(_lock) = ActivityLock::try_exclusive_at(&activity_lock_path(settings)) else {
+        return;
+    };
+    let _ = modify_settings(settings, |values| {
+        if store_update_version_in(values).as_deref() == Some(current) {
+            values.remove(STORE_UPDATE_VERSION_KEY);
+        }
+    });
 }
 
-/// Reads and clears the version recorded before an in-app Store update install.
+fn take_store_update_version_at(settings: &Path, current: &str) -> Option<String> {
+    let recorded = read_store_update_version(settings)?;
+    if !store_update_version_changed(Some(&recorded), current) {
+        clear_stale_store_update_version_at(settings, current);
+        return None;
+    }
+    let taken = modify_settings(settings, |values| {
+        if store_update_version_in(values).as_deref() == Some(recorded.as_str()) {
+            values.remove(STORE_UPDATE_VERSION_KEY);
+            true
+        } else {
+            false
+        }
+    })
+    .ok()?;
+    taken.then_some(recorded)
+}
+
+/// Reads the version recorded before an in-app Store update install.
 ///
-/// A matching running version is a stale record and produces no notice; a differing version
-/// produces the `Updated to` notice once and is then cleared.
-pub fn take_store_update_version() -> Option<String> {
-    settings_file().and_then(|path| take_store_update_version_at(&path))
+/// Returns it once when it differs from `current` (the app updated) and clears it so the
+/// `Updated to` notice appears only once. A record matching `current` produces no notice: it is
+/// kept while another window holds the exclusive activity lock for a pending install, and cleared
+/// as stale only when no install lock is held.
+pub fn take_store_update_version(current: &str) -> Option<String> {
+    settings_file().and_then(|path| take_store_update_version_at(&path, current))
 }
 
 /// Records the running version right before requesting a Store update install.
@@ -519,15 +593,24 @@ pub fn remember_store_update_version(version: &str) -> Result<(), CoreError> {
     })
 }
 
-/// Clears the recorded Store update version, keeping other settings.
-pub fn clear_store_update_version() -> Result<(), CoreError> {
+fn clear_store_update_version_at(settings: &Path, version: &str) -> Result<(), CoreError> {
+    if read_store_update_version(settings).as_deref() != Some(version) {
+        return Ok(());
+    }
+    modify_settings(settings, |values| {
+        if store_update_version_in(values).as_deref() == Some(version) {
+            values.remove(STORE_UPDATE_VERSION_KEY);
+        }
+    })?;
+    Ok(())
+}
+
+/// Clears the record written for `version`, keeping other settings and any other version's record.
+pub fn clear_store_update_version(version: &str) -> Result<(), CoreError> {
     let Some(path) = settings_file() else {
         return Ok(());
     };
-    if read_store_update_version(&path).is_none() {
-        return Ok(());
-    }
-    write_store_update_version(&path, None)
+    clear_store_update_version_at(&path, version)
 }
 
 /// Whether a Store restart really moved from the version recorded before installing.
@@ -1632,27 +1715,76 @@ mod tests {
         assert!(!store_update_version_changed(Some("1.6.0"), "1.6.0"));
         assert!(!store_update_version_changed(Some(""), "1.6.0"));
         assert!(!store_update_version_changed(None, "1.6.0"));
+        // A differing version is taken once, clears the record and keeps other settings.
+        assert_eq!(
+            take_store_update_version_at(&settings, "1.6.0").as_deref(),
+            Some("1.5.15")
+        );
+        assert_eq!(read_store_update_version(&settings), None);
+        assert_eq!(take_store_update_version_at(&settings, "1.6.0"), None);
+        assert_eq!(read_default_output_dir(&settings), Some(dir.clone()));
+        // A stale same-version record produces no notice and clears when no install is pending.
         write_store_update_version(&settings, Some("1.6.0")).unwrap();
+        assert_eq!(take_store_update_version_at(&settings, "1.6.0"), None);
+        assert_eq!(read_store_update_version(&settings), None);
+        // Failed or cancelled installs clear only the record they wrote.
+        write_store_update_version(&settings, Some("1.6.0")).unwrap();
+        clear_store_update_version_at(&settings, "1.6.1").unwrap();
         assert_eq!(
             read_store_update_version(&settings).as_deref(),
             Some("1.6.0")
         );
-        // Taking the record clears it and keeps other settings; a stale same-version record also clears.
-        write_store_update_version(&settings, Some("1.5.15")).unwrap();
-        assert_eq!(
-            take_store_update_version_at(&settings).as_deref(),
-            Some("1.5.15")
-        );
+        clear_store_update_version_at(&settings, "1.6.0").unwrap();
         assert_eq!(read_store_update_version(&settings), None);
+        assert_eq!(take_store_update_version_at(&settings, "1.6.1"), None);
         assert_eq!(read_default_output_dir(&settings), Some(dir.clone()));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn old_version_window_keeps_pending_update_record() {
+        let dir = temp_dir("store-update-pending");
+        let settings = dir.join("settings.json");
         write_store_update_version(&settings, Some("1.6.0")).unwrap();
+        let install_lock = ActivityLock::try_exclusive_at(&activity_lock_path(&settings)).unwrap();
+        // A second window of the pre-update version starts while the install holds the lock.
+        assert_eq!(take_store_update_version_at(&settings, "1.6.0"), None);
         assert_eq!(
-            take_store_update_version_at(&settings).as_deref(),
+            read_store_update_version(&settings).as_deref(),
             Some("1.6.0")
         );
+        drop(install_lock);
+        // The updated version shows the notice once and clears the record.
+        assert_eq!(
+            take_store_update_version_at(&settings, "1.6.1").as_deref(),
+            Some("1.6.0")
+        );
+        assert_eq!(take_store_update_version_at(&settings, "1.6.1"), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn store_update_record_is_consumed_once_across_windows() {
+        let dir = temp_dir("store-update-once");
+        let settings = dir.join("settings.json");
+        write_store_update_version(&settings, Some("1.6.0")).unwrap();
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let handles: Vec<_> = (0..2)
+            .map(|_| {
+                let settings = settings.clone();
+                let barrier = Arc::clone(&barrier);
+                thread::spawn(move || {
+                    barrier.wait();
+                    take_store_update_version_at(&settings, "1.6.1")
+                })
+            })
+            .collect();
+        let taken: Vec<_> = handles
+            .into_iter()
+            .filter_map(|handle| handle.join().unwrap())
+            .collect();
+        assert_eq!(taken, vec!["1.6.0".to_string()]);
         assert_eq!(read_store_update_version(&settings), None);
-        assert_eq!(take_store_update_version_at(&settings), None);
-        assert_eq!(read_default_output_dir(&settings), Some(dir.clone()));
         let _ = fs::remove_dir_all(&dir);
     }
 

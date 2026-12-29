@@ -22,7 +22,7 @@ use borncompress_core::UPDATE_FAILED_ARG;
 use borncompress_core::{
     ActivityLock, ActivityLockError, StoreFlowEvent, StoreFlowPhase, StoreUpdateFailure,
     StoreUpdateFinish, StoreUpdateProgress, clear_store_update_version, may_start_job, store_flow,
-    store_update_version_changed, take_store_update_version,
+    take_store_update_version,
 };
 use borncompress_core::{
     CancelFlag, CoreError, EncodeJob, EncodeOptions, MAX_WARN_DURATION_SECONDS, RunOutcome,
@@ -396,10 +396,7 @@ impl Component for CompressApp {
         #[cfg(feature = "store")]
         let stars: Option<u64> = None;
         #[cfg(feature = "store")]
-        let updated = {
-            let previous = take_store_update_version();
-            store_update_version_changed(previous.as_deref(), APP_VERSION)
-        };
+        let updated = take_store_update_version(APP_VERSION).is_some();
         #[cfg(not(feature = "store"))]
         let updated = input.update == Some(UpdateOutcome::Installed);
         let mut app = Self {
@@ -448,6 +445,8 @@ impl Component for CompressApp {
         if let Some(path) = &input.path {
             app.set_input(path.clone());
             app.open_trim(context);
+            // Opening a file from Explorer is not choosing a video; keep the update notice.
+            app.updated = updated;
         }
 
         #[cfg(feature = "store")]
@@ -1158,11 +1157,18 @@ impl Component for CompressApp {
             // The banner comes last, so the video panel keeps its place in the tree and its swap
             // chain. The video gives up the height: the window and the track below don't move.
             let mut layers: Vec<View> = vec![Border::new().grid_row(1).content(content).into()];
+            let mut top: Vec<View> = Vec::new();
+            if let Some(notice) = self.updated_notice(context) {
+                top.push(notice);
+            }
             if let Some(banner) = self.update_banner(context) {
+                top.push(banner);
+            }
+            if !top.is_empty() {
                 layers.push(
                     Border::new()
                         .margin(Thickness::new(0.0, 0.0, 0.0, 16.0))
-                        .content(banner)
+                        .content(StackPanel::new().spacing(8.0).children(top))
                         .into(),
                 );
             }
@@ -1477,9 +1483,9 @@ impl CompressApp {
     fn store_fail(&mut self, finish: StoreUpdateFinish) {
         self.store_update = None;
         self.store_operation = None;
-        self.install_lock = None;
         store_update::unregister_restart();
-        let _ = clear_store_update_version();
+        let _ = clear_store_update_version(APP_VERSION);
+        self.install_lock = None;
         self.update = Some(UpdateState::Failed(UpdateFailure::store_finish(finish)));
     }
 
@@ -1497,7 +1503,8 @@ impl CompressApp {
                 }
                 self.store_operation = None;
                 self.store_update = None;
-                self.install_lock = None;
+                // Keep the exclusive lock until this window closes so another old-version window
+                // cannot treat the pending-consume record as stale; the updated version consumes it.
                 self.update = None;
                 if outcome.close_window {
                     let _ = context.close_window();
@@ -1509,10 +1516,10 @@ impl CompressApp {
                 if !outcome.accepted {
                     return;
                 }
-                self.install_lock = None;
                 self.store_operation = None;
                 store_update::unregister_restart();
-                let _ = clear_store_update_version();
+                let _ = clear_store_update_version(APP_VERSION);
+                self.install_lock = None;
                 self.update = Some(UpdateState::StoreAvailable { busy: false });
             }
             finish @ StoreUpdateFinish::Failed { .. } => {
@@ -1813,18 +1820,22 @@ impl CompressApp {
         }
     }
 
+    fn updated_notice(&self, context: &mut ViewContext<Self>) -> Option<View> {
+        self.updated.then(|| {
+            InfoBar::new()
+                .is_open(true)
+                .severity(InfoBarSeverity::Success)
+                .title(format!("Updated to {APP_VERSION}"))
+                .is_closable(true)
+                .on_closed(context.callback(|()| Message::DismissUpdated))
+                .into()
+        })
+    }
+
     fn idle_view(&self, context: &mut ViewContext<Self>) -> View {
         let mut items: Vec<View> = Vec::new();
-        if self.updated {
-            items.push(
-                InfoBar::new()
-                    .is_open(true)
-                    .severity(InfoBarSeverity::Success)
-                    .title(format!("Updated to {APP_VERSION}"))
-                    .is_closable(true)
-                    .on_closed(context.callback(|()| Message::DismissUpdated))
-                    .into(),
-            );
+        if let Some(notice) = self.updated_notice(context) {
+            items.push(notice);
         }
         if let Some(banner) = self.update_banner(context) {
             items.push(banner);

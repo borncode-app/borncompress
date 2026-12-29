@@ -128,10 +128,14 @@ native/
   through `StoreUpdateState::progress` into `StoreUpdateProgress` (`Downloading update…` until
   `Deploying` or ≥0.8, then `Installing update…`). The progress banner and `Cancel` button appear
   on idle/done/Trim/Working; the Store `Update available` banner stays on Working with
-  `Install update` disabled. `Completed` closes only when not Working. The Store build shows
-  `Updated to X.Y.Z` on any launch when the recorded pre-update version exists and differs from
-  `APP_VERSION`, then clears the record; a matching version shows no message and clears the stale
-  record too. `--updated` is still accepted. `Canceled` unregisters restart/clears the recorded
+  `Install update` disabled. `Completed` closes only when not Working and keeps the exclusive
+  install lock until the window closes. The Store build shows `Updated to X.Y.Z` on any launch
+  when the recorded pre-update version exists and differs from `APP_VERSION`, then clears the
+  record once (the notice also renders on Trim above the command row); a matching version shows
+  no message, keeps the record while another window holds the exclusive install lock, and clears
+  it as stale only when no install lock is held. Settings access serializes through
+  `settings.lock`; failed/cancelled installs clear the record while still holding the install
+  lock. `--updated` is still accepted. `Canceled` unregisters restart/clears the recorded
   version and returns to `StoreAvailable`; failure states unregister/clear, show per-state messages
   and HRESULT in `Details` for other errors, and clear the pending update. If `Cancel()` fails,
   `Cancelling...` is reset and Cancel is enabled again. Compression is blocked while installing

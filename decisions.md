@@ -5,6 +5,12 @@
 
 ---
 
+## 2026-12-30: Store update notice survives multiple windows and appears on Trim (1.6.1)
+
+- **Decision**: Show the closable `Updated to X.Y.Z` InfoBar on Trim too (above the video/command row like the update banner, with the video giving up the height) so a context-menu launch shows it, and keep it after the startup path is prefilled. Make `take_store_update_version(current)` consume only a record whose version differs from the running one, atomically under a `settings.lock` file lock and keeping other settings; a same-version record is never consumed and is cleared as stale only while holding the exclusive `activity.lock` (and only if still equal to the running version), so another window installing an update keeps its record. Failed/cancelled installs call `clear_store_update_version(version)`, which removes only that version's record, before releasing the exclusive install lock; a successful install keeps that lock until the window closes. All `settings.json` reads/writes serialize through `settings.lock`.
+- **Why**: A second window of the old version starting during an install consumed/cleared `store_update_version`, and an unlocked stale cleanup could erase a record another window had just written; failed/cancelled cleanup after dropping the install lock could also erase a new attempt's record. Trim did not render the success InfoBar, and `set_input` on a startup path cleared the flag.
+- **Impact**: `native/crates/core/src/lib.rs`, `native/crates/gui/src/main.rs`, `native/crates/gui/src/store_update.rs`, `DESIGN.md`, `docs/features/entry-modes.md`, `docs/architecture/structure.md`, `docs/reference/ui-strings.md`, `docs/reference/constants.md`, core tests for record once/pending/stale/clear semantics. MSI behavior unchanged; real multi-window Store update timing still needs a signed Store release check.
+
 ## 2026-12-29: Store uploads are manual until Partner Center API access works (1.6.0)
 
 - **Decision**: Upload each new version to the Microsoft Store by hand in Partner Center, following `docs/store-upload-guide/index.html` (Thai, with screenshots). After the submission is in certification, publish the GitHub release from the workflow run's artifacts with `scripts\publish-release.ps1`.

@@ -169,15 +169,21 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
   InfoBar appears inside the update banner. The exclusive install lock is released when the
   install ends; the shared encoding lock stays for as long as that encoding runs.
 - Outcomes: `Completed` closes the window only when not `Screen::Working` (an update finishing
-  during compression lets the encode finish; the window stays open). The Store build shows
-  `Updated to X.Y.Z` on any launch when a recorded pre-update version exists and differs from
-  `APP_VERSION`, then clears the record. If the recorded version matches the running version, no
-  message is shown and the stale record is cleared too (a later install records again). The
-  `--updated` argument is still accepted; the MSI/GitHub build is unchanged. `Canceled` (including
-  declining either Windows consent dialog or pressing the progress `Cancel` button) unregisters
-  restart and clears the recorded version, returns to the `Update available` banner and keeps the
-  pending updates for a retry. Failures unregister restart and clear the recorded version, clear
-  the pending update, and show `Couldn't install the update` with type-specific copy: `LowBattery` →
+  during compression lets the encode finish; the window stays open); the exclusive install lock
+  stays held by that window until it closes so another window of the old version cannot treat the
+  record as stale. The Store build shows `Updated to X.Y.Z` on any launch when a recorded
+  pre-update version exists and differs from `APP_VERSION`, then clears the record so the notice
+  shows once; the notice is also shown on Trim above the command row (under the update banner if
+  both exist) so a context-menu launch shows it. If the recorded version matches the running
+  version, no message is shown: the record is kept while another window holds the exclusive
+  activity lock (an install is pending), and cleared as stale only when no install lock is held.
+  Settings reads/writes serialize through `settings.lock` in the same folder. The `--updated`
+  argument is still accepted; the MSI/GitHub build is unchanged. `Canceled` (including declining
+  either Windows consent dialog or pressing the progress `Cancel` button) unregisters restart,
+  clears the recorded version while still holding the install lock, returns to the
+  `Update available` banner and keeps the pending updates for a retry. Failures unregister
+  restart, clear the recorded version while holding the install lock, clear the pending update,
+  and show `Couldn't install the update` with type-specific copy: `LowBattery` →
   `Charge the battery and try again.` (`Battery level is too low.`), `WiFiRecommended` → `Use Wi-Fi
   for this update.` (`Wi-Fi is recommended for this update.`), `WiFiRequired` → `Connect to Wi-Fi
   to install this update.` (`Wi-Fi is required to install this update.`), and `Other`/unknown →

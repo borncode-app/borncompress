@@ -203,9 +203,11 @@ UI text never uses Comfortaa.
   appears inside the update banner.
 - **After an update**: the app reopens with a closable success InfoBar `Updated to X.Y.Z` (MSI installer, or
   the Store build on any launch when a recorded pre-update version exists and differs from the running
-  version, then clears the record; if the recorded version matches the running version, no message is
-  shown and the stale record is cleared too), or the error InfoBar `Couldn't install the update`.
-  Choosing a video clears either one.
+  version, then clears the record once; the notice also appears on Trim above the command row, where the
+  video gives up the height like the update banner, so a context-menu launch shows it too. If the recorded
+  version matches the running version, no message is shown: the record stays while another window holds
+  the exclusive install lock and is cleared as stale only when no install is pending), or the error
+  InfoBar `Couldn't install the update`. Choosing a video clears either one.
 
 ---
 

@@ -85,7 +85,7 @@
 | `Use Wi-Fi for this update.` | Store build error InfoBar message for `WiFiRecommended` |
 | `Connect to Wi-Fi to install this update.` | Store build error InfoBar message for `WiFiRequired` |
 | `Details` | Expander header for the raw error |
-| `Updated to {version}` | Success InfoBar after the MSI installer, or on any Store launch when a recorded pre-update version exists and differs from `APP_VERSION` (the record is then cleared; no message and the stale record is cleared when it matches) |
+| `Updated to {version}` | Success InfoBar after the MSI installer, or on any Store launch when a recorded pre-update version exists and differs from `APP_VERSION` (also shown on Trim; the record is then cleared once; no message when it matches, and a same-version record is cleared as stale only when no install holds the exclusive lock) |
 | `Try again, or download the installer from GitHub.` | MSI build error InfoBar after setup failed or permission was refused |
 | `Windows Installer error {code}` | `Details` of that MSI failure |
 | `Battery level is too low.` | Store `Details` when the update state is `ErrorLowBattery` |

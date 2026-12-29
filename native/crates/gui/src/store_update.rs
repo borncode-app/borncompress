@@ -318,7 +318,7 @@ fn start_real(
                 error.code().0 as u32
             );
             unregister_restart();
-            let _ = clear_store_update_version();
+            let _ = clear_store_update_version(env!("CARGO_PKG_VERSION"));
             return Err(StoreUpdateFinish::failed_other(Some(error.code().0)));
         }
     };
@@ -355,7 +355,7 @@ fn start_real(
         );
         let _ = operation.Cancel();
         unregister_restart();
-        let _ = clear_store_update_version();
+        let _ = clear_store_update_version(env!("CARGO_PKG_VERSION"));
         return Err(StoreUpdateFinish::failed_other(Some(error.code().0)));
     }
     Ok(StoreUpdateOperation::Real(operation))
