@@ -53,14 +53,16 @@
         <Directory Id="INSTALLDIR" Name="BornCompress" />
       </Directory>
       <Directory Id="DesktopFolder">
-        <Component Id="DesktopShortcut" Guid="*">
+        <!-- Renaming the shortcut needs a new component identity and KeyPath (component rules);
+             the old component removes BornCompress.lnk during a major upgrade. -->
+        <Component Id="DesktopShortcutBornCompress" Guid="*">
           <Shortcut Id="DesktopShortcut"
-                    Name="BornCompress"
+                    Name="Born Compress"
                     Description="Compress videos to ~19MB"
                     Target="[INSTALLDIR]BornCompress.exe"
                     WorkingDirectory="INSTALLDIR"
                     Icon="AppIcon.ico" />
-          <RegistryValue Root="HKCU" Key="Software\BornCompress" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+          <RegistryValue Root="HKCU" Key="Software\BornCompress" Name="DesktopShortcutBornCompress" Type="integer" Value="1" KeyPath="yes" />
         </Component>
       </Directory>
       <Directory Id="ProgramMenuFolder">
@@ -114,7 +116,7 @@
       <ComponentRef Id="AppRegistry" />
       <ComponentRef Id="Windows10Menu" />
       <ComponentRef Id="StartMenuShortcut" />
-      <ComponentRef Id="DesktopShortcut" />
+      <ComponentRef Id="DesktopShortcutBornCompress" />
     </Feature>
 
     <InstallExecuteSequence>

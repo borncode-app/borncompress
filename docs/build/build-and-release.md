@@ -21,7 +21,9 @@ with HTTP 403), follow the [Store upload guide](../store-upload-guide/index.html
 The Store package keeps the Partner Center identity `BornCode.BornCompress` /
 `CN=369F316D-294F-4334-91DE-2A537C3D1DC1`, workspace version `<version>.0`, a
 full-trust desktop entry and its own COM class `50CDFC35-0245-41B7-9346-AD24B7C6688D`
-(no MSI shell class or `*` menu entry). It ships the lean FFmpeg notices
+(no MSI shell class or `*` menu entry). Its manifest sets `Properties/DisplayName`
+and `VisualElements/@DisplayName` to `Born Compress`; the sparse MSI shell manifest
+keeps `BornCompress`. It ships the lean FFmpeg notices
 `installer\licenses\FFMPEG-COPYING.GPLv2.txt` and
 `installer\licenses\THIRD-PARTY-NOTICES.txt` instead of `GPL-3.0.txt`, plus
 `FFmpeg-notice.txt` pointing to
@@ -91,8 +93,9 @@ notice first ships in 1.6.0, so it first helps when the Store release after 1.6.
 `BORNCODE_STORE_UPDATE_SIMULATE`) for UI screenshots and fake states without the Store API;
 release builds have no simulation code or env-var string.
 
-`installer\test-store.ps1` checks the Store identity, workspace package version,
-full-trust manifest, Store COM class, absence of installer files and
+`installer\test-store.ps1` checks the Store identity and both `Born Compress`
+display names, workspace package version, full-trust manifest, Store COM class,
+absence of installer files and
 `GPL-3.0.txt`, fails if `unvirtualizedResources` or `AllowExternalContent` is
 present, restricts manifest capabilities to exactly `rescap:Capability
 Name="runFullTrust"` (also sufficient for the Store update APIs; no new capability
@@ -146,7 +149,14 @@ Complete these once for the repository (based on Microsoft's guide
 After the first automated Store submission, check its listing in Partner Center:
 the package workflow copies listing metadata from the previous submission and does
 not edit Store metadata, so review the screenshot captions and **What's new** text
-and correct them in Partner Center (or with a metadata submission) if needed.
+and correct them in Partner Center (or with a metadata submission) if needed. The
+Store listing title (`listings.<language>.baseListing.title`) is a copied listing
+field, not the package `DisplayName`; the [submission API](https://learn.microsoft.com/en-us/windows/uwp/monetize/manage-app-submissions)
+clones the last published submission (including listings) and `msstore` `v0.4.5`
+only sets `BaseListing.Title` when `submission.Listings` is empty, so changing the
+manifest does not rename an existing listing. To use `Born Compress` there, reserve
+the name and select it on the Store listing page by hand; see
+[Manage app name reservations for MSIX app](https://learn.microsoft.com/en-us/windows/apps/publish/partner-center/manage-app-name-reservations).
 
 ## Prerequisites
 
@@ -244,7 +254,7 @@ manual checklist in `docs\testing\testing-strategy.md`.
   including the two FFmpeg license/notice files; size is dominated by `ffmpeg.exe`).
 - Per-machine MSI (`InstallScope=perMachine`, `Platform=x64`; Windows shows UAC):
   - installs to `C:\Program Files\BornCompress`
-  - All Users Start Menu shortcut and Public Desktop shortcut `BornCompress`
+  - All Users Start Menu shortcut `BornCompress` and Public Desktop shortcut `Born Compress`
   - standard uninstall entry in *Settings > Apps > Installed apps* (also `Repair` / `Uninstall` in
     the installer maintenance page)
   - `HKLM\Software\BornCompress\InstallDir`; `FindAppExe()` checks it before HKCU and falls back to
@@ -268,7 +278,9 @@ manual checklist in `docs\testing\testing-strategy.md`.
     `installer\make-art.ps1` if the logo changes
   - `MajorUpgrade Schedule="afterInstallExecute"`: an update writes the new files over the old ones and then
     removes the old product, in one transaction. A failure restores the old version. The WiX default removes
-    the old version before the transaction starts, so a failure left no app at all
+    the old version before the transaction starts, so a failure left no app at all. The desktop shortcut
+    component has its own registry KeyPath so renaming it gives a new component GUID; the old component
+    removes `BornCompress.lnk` while the new component installs `Born Compress.lnk`
   - `REINSTALLMODE=amus`: writes every file. The default skips unversioned files such as `ffmpeg.exe` when
     their timestamps look edited, which happens after any remove-and-reinstall, and never replaces a
     runtime DLL with an older one
@@ -717,6 +729,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 - [ ] MSIX version bumped with the app; elevated install trusts the cert, registers the sparse package, the Windows 11 right-click menu shows **Compress to ~19MB**, and clicking it opens Trim with the BornCompress icon in the taskbar (no gray placeholder)
 - [ ] Store secrets configured once (see **One-time Microsoft Store setup**) and client secret expiry recorded
 - [ ] After the Store submission, screenshot captions and **What's new** text checked in Partner Center and corrected if needed
+- [ ] Store listing title checked in Partner Center: `listings.<language>.baseListing.title` is copied from the last submission, not read from package `DisplayName` ([submission API](https://learn.microsoft.com/en-us/windows/uwp/monetize/manage-app-submissions); [`msstore` v0.4.5](https://github.com/microsoft/msstore-cli/blob/v0.4.5/MSStore.CLI/Helpers/IStorePackagedAPIExtensions.cs)); to show **Born Compress** in the Store, reserve the name and edit the listing by hand ([name reservations](https://learn.microsoft.com/en-us/windows/apps/publish/partner-center/manage-app-name-reservations))
 - [ ] README/DESIGN screenshots refreshed if the UI changed
 - [ ] `release-notes/<version>.md` exists, is non-empty and has been reviewed; `release-notes/<version>-store.txt` is plain text within 1500 characters with no GitHub download links and is ready to paste into Partner Center **What's new**
 - [ ] Tag `vX.Y.Z` equal to `Cargo.toml` version; release workflow checks the release notes, builds MSI + Store MSIX and uploads them as artifacts, submits to the Store first and publishes MSI + latest.json + `BornCompress-FFmpeg-source.zip` to GitHub with the notes file. While `store_submit` fails with HTTP 403, upload the MSIX by hand following the [Store upload guide](../store-upload-guide/index.html), then publish GitHub with `scripts\publish-release.ps1` from the run's artifacts; if GitHub publish fails after Store submission, finish it before Store certification ends

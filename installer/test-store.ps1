@@ -79,6 +79,10 @@ try {
             throw "Wrong Store package version: expected $expectedVersion, got $identityVersion"
         }
         $app = $p.Applications.Application
+        if ($p.Properties.DisplayName -ne 'Born Compress' -or
+            $app.VisualElements.DisplayName -ne 'Born Compress') {
+            throw 'Wrong Store display name: expected Born Compress'
+        }
         if ($app.Executable -ne 'BornCompress.exe' -or $app.VisualElements.AppListEntry -eq 'none') {
             throw 'Expected a full desktop app'
         }

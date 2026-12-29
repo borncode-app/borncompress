@@ -52,6 +52,7 @@ $p = $xml.Package
 $p.Identity.Name = 'BornCode.BornCompress'
 $p.Identity.Publisher = 'CN=369F316D-294F-4334-91DE-2A537C3D1DC1'
 $p.Identity.Version = "$version.0"
+$p.Properties.DisplayName = 'Born Compress'
 $p.Properties.PublisherDisplayName = 'BornCode'
 foreach ($node in $xml.SelectNodes("//*[local-name()='AllowExternalContent' or @Name='unvirtualizedResources'] | //comment()")) {
     [void]$node.ParentNode.RemoveChild($node)
@@ -61,6 +62,7 @@ $app.Executable = 'BornCompress.exe'
 $app.RemoveAttribute('uap10:RuntimeBehavior')
 $app.RemoveAttribute('uap10:TrustLevel')
 $app.SetAttribute('EntryPoint','Windows.FullTrustApplication')
+$app.VisualElements.SetAttribute('DisplayName','Born Compress')
 $app.VisualElements.RemoveAttribute('AppListEntry')
 $xml.Save("$stage\AppxManifest.xml")
 $package = "$output\BornCompress-$version-x64.msix"
