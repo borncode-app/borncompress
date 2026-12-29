@@ -53,10 +53,20 @@ try {
             throw "Wrong Store package version: expected $expectedVersion, got $identityVersion"
         }
         $app = $p.Applications.Application
-        if ($app.Executable -ne 'BornCompress.exe' -or $app.VisualElements.AppListEntry -eq 'none' -or
-            $p.Properties.AllowExternalContent -or
-            $null -ne $doc.SelectSingleNode("//*[local-name()='AllowExternalContent']")) {
+        if ($app.Executable -ne 'BornCompress.exe' -or $app.VisualElements.AppListEntry -eq 'none') {
             throw 'Expected a full desktop app'
+        }
+        if ($doc.OuterXml -match 'unvirtualizedResources|AllowExternalContent') {
+            throw 'Store package must not declare unvirtualizedResources or AllowExternalContent'
+        }
+        $capabilityNodes = @($doc.SelectNodes("//*[local-name()='Capabilities']/*"))
+        $expectedCapabilityNamespace = 'http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities'
+        if ($capabilityNodes.Count -ne 1 -or
+            $capabilityNodes[0].LocalName -ne 'Capability' -or
+            $capabilityNodes[0].NamespaceURI -ne $expectedCapabilityNamespace -or
+            $capabilityNodes[0].GetAttribute('Name') -ne 'runFullTrust') {
+            $names = @($capabilityNodes | ForEach-Object { "$($_.LocalName):$($_.GetAttribute('Name'))" })
+            throw "Unexpected Store capabilities (expected only rescap:Capability runFullTrust): $($names -join ', ')"
         }
         if ($doc.OuterXml -match 'D4A8C520-E1C2-4F3E-9B7A-4A8D6C3E5F21|ItemType Type="\*"') { throw 'Invalid Store menu' }
         if ($doc.OuterXml -notmatch '50CDFC35-0245-41B7-9346-AD24B7C6688D') { throw 'Missing Store COM class' }

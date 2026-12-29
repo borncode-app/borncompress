@@ -72,7 +72,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Download lean FFmpeg artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -189,6 +189,7 @@ jobs:
           name: release-msi
           path: installer/out/BornCompress-Setup.msi
           if-no-files-found: error
+          overwrite: true
 
       - name: Upload update manifest artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -196,6 +197,7 @@ jobs:
           name: release-latest-json
           path: installer/out/latest.json
           if-no-files-found: error
+          overwrite: true
 
       - name: Upload Store MSIX artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -203,6 +205,7 @@ jobs:
           name: store-msix
           path: installer/out/BornCompress-${{ needs.version.outputs.version }}-x64.msix
           if-no-files-found: error
+          overwrite: true
 
   store_submit:
     needs: [version, build]
@@ -222,7 +225,7 @@ jobs:
           path: store-package
 
       - name: Set up Microsoft Store CLI
-        uses: microsoft/microsoft-store-apppublisher@cc9910a8d59f2eb55bb83df0a3800cf3b5300e0 # v1.4
+        uses: microsoft/microsoft-store-apppublisher@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0 # v1.4
         with:
           version: v0.4.5
 
