@@ -230,13 +230,22 @@ impl StoreUpdateState {
     }
 
     /// Download/install progress for active states; terminal states report no progress.
-    pub fn percent(self, progress: f64) -> Option<u32> {
+    pub fn progress(self, progress: f64) -> Option<StoreUpdateProgress> {
         matches!(
             self,
             Self::Pending | Self::Downloading | Self::Deploying | Self::Completed
         )
-        .then(|| store_update_percent(progress))
+        .then(|| StoreUpdateProgress {
+            percent: store_update_percent(progress),
+            installing: self == Self::Deploying || progress >= 0.8,
+        })
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoreUpdateProgress {
+    pub percent: u32,
+    pub installing: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -248,12 +257,31 @@ pub enum StoreUpdateFailure {
 }
 
 impl StoreUpdateFailure {
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::LowBattery => "Charge the battery and try again.",
+            Self::WiFiRecommended => "Use Wi-Fi for this update.",
+            Self::WiFiRequired => "Connect to Wi-Fi to install this update.",
+            Self::Other => "Check your connection, or update from the Microsoft Store.",
+        }
+    }
+
     pub fn details(self) -> &'static str {
         match self {
             Self::LowBattery => "Battery level is too low.",
             Self::WiFiRecommended => "Wi-Fi is recommended for this update.",
-            Self::WiFiRequired => "Connect to Wi-Fi to install this update.",
+            Self::WiFiRequired => "Wi-Fi is required to install this update.",
             Self::Other => "The Microsoft Store couldn't install the update.",
+        }
+    }
+
+    /// State-specific `Details` text, with an HRESULT appended for generic Store failures.
+    pub fn details_with_hresult(self, hresult: Option<i32>) -> String {
+        match (self, hresult) {
+            (Self::Other, Some(hresult)) => {
+                format!("{} HRESULT 0x{:08X}.", self.details(), hresult as u32)
+            }
+            _ => self.details().to_string(),
         }
     }
 }
@@ -262,7 +290,33 @@ impl StoreUpdateFailure {
 pub enum StoreUpdateFinish {
     Installed,
     Canceled,
-    Failed(StoreUpdateFailure),
+    Failed {
+        failure: StoreUpdateFailure,
+        hresult: Option<i32>,
+    },
+}
+
+impl StoreUpdateFinish {
+    pub const fn failed_other(hresult: Option<i32>) -> Self {
+        Self::Failed {
+            failure: StoreUpdateFailure::Other,
+            hresult,
+        }
+    }
+
+    pub fn failure_message(self) -> Option<&'static str> {
+        match self {
+            Self::Failed { failure, .. } => Some(failure.message()),
+            _ => None,
+        }
+    }
+
+    pub fn failure_details(self) -> Option<String> {
+        match self {
+            Self::Failed { failure, hresult } => Some(failure.details_with_hresult(hresult)),
+            _ => None,
+        }
+    }
 }
 
 /// Maps the final `StorePackageUpdateState` of a request to the GUI outcome.
@@ -270,18 +324,23 @@ pub fn store_update_finish(raw_state: i32) -> StoreUpdateFinish {
     match StoreUpdateState::from_raw(raw_state) {
         StoreUpdateState::Completed => StoreUpdateFinish::Installed,
         StoreUpdateState::Canceled => StoreUpdateFinish::Canceled,
-        StoreUpdateState::LowBattery => StoreUpdateFinish::Failed(StoreUpdateFailure::LowBattery),
-        StoreUpdateState::WiFiRecommended => {
-            StoreUpdateFinish::Failed(StoreUpdateFailure::WiFiRecommended)
-        }
-        StoreUpdateState::WiFiRequired => {
-            StoreUpdateFinish::Failed(StoreUpdateFailure::WiFiRequired)
-        }
+        StoreUpdateState::LowBattery => StoreUpdateFinish::Failed {
+            failure: StoreUpdateFailure::LowBattery,
+            hresult: None,
+        },
+        StoreUpdateState::WiFiRecommended => StoreUpdateFinish::Failed {
+            failure: StoreUpdateFailure::WiFiRecommended,
+            hresult: None,
+        },
+        StoreUpdateState::WiFiRequired => StoreUpdateFinish::Failed {
+            failure: StoreUpdateFailure::WiFiRequired,
+            hresult: None,
+        },
         StoreUpdateState::OtherError
         | StoreUpdateState::Pending
         | StoreUpdateState::Downloading
         | StoreUpdateState::Deploying
-        | StoreUpdateState::Unknown(_) => StoreUpdateFinish::Failed(StoreUpdateFailure::Other),
+        | StoreUpdateState::Unknown(_) => StoreUpdateFinish::failed_other(None),
     }
 }
 
@@ -296,6 +355,89 @@ pub fn store_update_percent(progress: f64) -> u32 {
 /// An update must not start while compression or trim export is running.
 pub fn may_start_update(working: bool) -> bool {
     !working
+}
+
+/// A new compression must not start while an update is installing.
+pub fn may_start_job(updating: bool) -> bool {
+    !updating
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoreFlowPhase {
+    None,
+    Available,
+    Installing,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoreFlowEvent {
+    Found,
+    InstallRequested,
+    Progress,
+    CancelRequested,
+    Canceled,
+    Installed,
+    Failed,
+    Dismissed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoreFlowOutcome {
+    pub phase: StoreFlowPhase,
+    pub accepted: bool,
+    pub close_window: bool,
+}
+
+/// Pure Store update UI state transition shared by the handlers and tests.
+pub fn store_flow(phase: StoreFlowPhase, event: StoreFlowEvent, working: bool) -> StoreFlowOutcome {
+    use StoreFlowEvent::{
+        CancelRequested, Canceled, Dismissed, Failed, Found, InstallRequested, Installed, Progress,
+    };
+    use StoreFlowPhase::{Available, Failed as FailedPhase, Installing, None as NoUpdate};
+    let unchanged = |accepted| StoreFlowOutcome {
+        phase,
+        accepted,
+        close_window: false,
+    };
+    match (phase, event) {
+        (NoUpdate, Found) => StoreFlowOutcome {
+            phase: Available,
+            accepted: true,
+            close_window: false,
+        },
+        (Available, InstallRequested) if !working => StoreFlowOutcome {
+            phase: Installing,
+            accepted: true,
+            close_window: false,
+        },
+        (Installing, Progress) | (Installing, CancelRequested) => StoreFlowOutcome {
+            phase: Installing,
+            accepted: true,
+            close_window: false,
+        },
+        (Installing, Canceled) => StoreFlowOutcome {
+            phase: Available,
+            accepted: true,
+            close_window: false,
+        },
+        (Installing, Installed) => StoreFlowOutcome {
+            phase: NoUpdate,
+            accepted: true,
+            close_window: !working,
+        },
+        (Installing, Failed) => StoreFlowOutcome {
+            phase: FailedPhase,
+            accepted: true,
+            close_window: false,
+        },
+        (Available | FailedPhase, Dismissed) => StoreFlowOutcome {
+            phase: NoUpdate,
+            accepted: true,
+            close_window: false,
+        },
+        _ => unchanged(false),
+    }
 }
 
 /// Downloads the MSI to `dest`, verifies SHA-256 when provided, and reports 0–100.
@@ -678,7 +820,7 @@ mod tests {
     }
 
     #[test]
-    fn store_update_states_map_all_values_and_unknowns() {
+    fn store_update_maps_every_state_progress_and_failure() {
         let states = [
             (0, StoreUpdateState::Pending),
             (1, StoreUpdateState::Downloading),
@@ -695,20 +837,121 @@ mod tests {
         for (raw, expected) in states {
             assert_eq!(StoreUpdateState::from_raw(raw), expected);
             assert_eq!(
-                expected.percent(0.5),
-                match expected {
+                expected.progress(0.5),
+                matches!(
+                    expected,
                     StoreUpdateState::Pending
-                    | StoreUpdateState::Downloading
-                    | StoreUpdateState::Deploying
-                    | StoreUpdateState::Completed => Some(50),
-                    _ => None,
-                }
+                        | StoreUpdateState::Downloading
+                        | StoreUpdateState::Deploying
+                        | StoreUpdateState::Completed
+                )
+                .then_some(StoreUpdateProgress {
+                    percent: 50,
+                    installing: expected == StoreUpdateState::Deploying,
+                })
             );
         }
+        assert_eq!(store_update_finish(3), StoreUpdateFinish::Installed);
+        assert_eq!(store_update_finish(4), StoreUpdateFinish::Canceled);
+        assert_eq!(
+            store_update_finish(6),
+            StoreUpdateFinish::Failed {
+                failure: StoreUpdateFailure::LowBattery,
+                hresult: None,
+            }
+        );
+        assert_eq!(
+            store_update_finish(7),
+            StoreUpdateFinish::Failed {
+                failure: StoreUpdateFailure::WiFiRecommended,
+                hresult: None,
+            }
+        );
+        assert_eq!(
+            store_update_finish(8),
+            StoreUpdateFinish::Failed {
+                failure: StoreUpdateFailure::WiFiRequired,
+                hresult: None,
+            }
+        );
+        for raw in [0, 1, 2, 5, 9, -1] {
+            let finish = store_update_finish(raw);
+            assert_eq!(finish, StoreUpdateFinish::failed_other(None));
+            assert_eq!(
+                finish.failure_message(),
+                Some(StoreUpdateFailure::Other.message())
+            );
+            assert_eq!(
+                finish.failure_details().as_deref(),
+                Some("The Microsoft Store couldn't install the update.")
+            );
+        }
+        assert_eq!(store_update_finish(3).failure_message(), None);
+        assert_eq!(store_update_finish(4).failure_details(), None);
     }
 
     #[test]
-    fn store_update_progress_is_clamped_and_rounded() {
+    fn store_update_failure_copy_matches_each_cause() {
+        assert_eq!(
+            StoreUpdateFailure::LowBattery.message(),
+            "Charge the battery and try again."
+        );
+        assert_eq!(
+            StoreUpdateFailure::WiFiRecommended.message(),
+            "Use Wi-Fi for this update."
+        );
+        assert_eq!(
+            StoreUpdateFailure::WiFiRequired.message(),
+            "Connect to Wi-Fi to install this update."
+        );
+        assert_eq!(
+            StoreUpdateFailure::Other.message(),
+            "Check your connection, or update from the Microsoft Store."
+        );
+        assert_eq!(
+            StoreUpdateFailure::LowBattery.details(),
+            "Battery level is too low."
+        );
+        assert_eq!(
+            StoreUpdateFailure::WiFiRecommended.details(),
+            "Wi-Fi is recommended for this update."
+        );
+        assert_eq!(
+            StoreUpdateFailure::WiFiRequired.details(),
+            "Wi-Fi is required to install this update."
+        );
+        assert_eq!(
+            StoreUpdateFailure::Other.details(),
+            "The Microsoft Store couldn't install the update."
+        );
+        let failed = StoreUpdateFinish::failed_other(Some(0x8007_0005_u32 as i32));
+        assert_eq!(
+            failed.failure_message(),
+            Some("Check your connection, or update from the Microsoft Store.")
+        );
+        assert_eq!(
+            failed.failure_details().as_deref(),
+            Some("The Microsoft Store couldn't install the update. HRESULT 0x80070005.")
+        );
+        // State-specific failures keep their own details even when an HRESULT is present.
+        let battery = StoreUpdateFinish::Failed {
+            failure: StoreUpdateFailure::LowBattery,
+            hresult: Some(0x8007_0005_u32 as i32),
+        };
+        assert_eq!(
+            battery.failure_details().as_deref(),
+            Some("Battery level is too low.")
+        );
+        assert_eq!(
+            StoreUpdateFinish::failed_other(None)
+                .failure_details()
+                .as_deref(),
+            Some("The Microsoft Store couldn't install the update.")
+        );
+    }
+
+    #[test]
+    fn store_update_progress_switches_to_installing_at_deploying_or_eighty_percent() {
         assert_eq!(store_update_percent(f64::NAN), 0);
         assert_eq!(store_update_percent(-1.0), 0);
         assert_eq!(store_update_percent(0.0), 0);
@@ -718,44 +961,94 @@ mod tests {
         assert_eq!(store_update_percent(1.5), 100);
         assert_eq!(store_update_percent(f64::INFINITY), 100);
         assert_eq!(store_update_percent(f64::NEG_INFINITY), 0);
+        let downloading = StoreUpdateState::Downloading.progress(0.79).unwrap();
+        assert_eq!(
+            downloading,
+            StoreUpdateProgress {
+                percent: 79,
+                installing: false
+            }
+        );
+        let installing = StoreUpdateState::Downloading.progress(0.8).unwrap();
+        assert!(installing.installing);
+        assert_eq!(installing.percent, 80);
+        let deploying = StoreUpdateState::Deploying.progress(0.2).unwrap();
+        assert!(deploying.installing);
+        assert!(
+            !StoreUpdateState::Completed
+                .progress(0.7)
+                .unwrap()
+                .installing
+        );
+        assert!(StoreUpdateState::Canceled.progress(0.9).is_none());
     }
 
     #[test]
-    fn store_update_finish_handles_every_state() {
-        assert_eq!(store_update_finish(3), StoreUpdateFinish::Installed);
-        assert_eq!(store_update_finish(4), StoreUpdateFinish::Canceled);
-        assert_eq!(
-            store_update_finish(6),
-            StoreUpdateFinish::Failed(StoreUpdateFailure::LowBattery)
-        );
-        assert_eq!(
-            store_update_finish(7),
-            StoreUpdateFinish::Failed(StoreUpdateFailure::WiFiRecommended)
-        );
-        assert_eq!(
-            store_update_finish(8),
-            StoreUpdateFinish::Failed(StoreUpdateFailure::WiFiRequired)
-        );
-        for raw in [0, 1, 2, 5, 9, -1] {
-            assert_eq!(
-                store_update_finish(raw),
-                StoreUpdateFinish::Failed(StoreUpdateFailure::Other)
-            );
-        }
-        for failure in [
-            StoreUpdateFailure::LowBattery,
-            StoreUpdateFailure::WiFiRecommended,
-            StoreUpdateFailure::WiFiRequired,
-            StoreUpdateFailure::Other,
-        ] {
-            assert!(!failure.details().is_empty());
-        }
-    }
+    fn store_update_flow_covers_compress_cancel_retry_late_progress_and_working_completion() {
+        use StoreFlowEvent::{
+            CancelRequested, Canceled, Dismissed, Failed, Found, InstallRequested, Installed,
+            Progress,
+        };
+        use StoreFlowPhase::{Available, Failed as FailedPhase, Installing, None as NoUpdate};
 
-    #[test]
-    fn updates_cannot_start_while_working() {
-        assert!(!may_start_update(true));
+        // An update cannot start while a job is working, and a job cannot start while installing.
+        let found = store_flow(NoUpdate, Found, false);
+        assert_eq!(found.phase, Available);
+        assert!(found.accepted);
+        let blocked = store_flow(Available, InstallRequested, true);
+        assert!(!blocked.accepted);
+        assert_eq!(blocked.phase, Available);
         assert!(may_start_update(false));
+        assert!(!may_start_update(true));
+        assert!(!may_start_job(true));
+        assert!(may_start_job(false));
+        for event in [Progress, Canceled, CancelRequested, Installed, Failed] {
+            let outcome = store_flow(NoUpdate, event, false);
+            assert!(!outcome.accepted);
+            assert_eq!(outcome.phase, NoUpdate);
+        }
+
+        // Cancel request keeps installing until the operation reports Canceled, then retry works.
+        let started = store_flow(Available, InstallRequested, false);
+        assert!(started.accepted);
+        assert_eq!(started.phase, Installing);
+        let cancel_requested = store_flow(Installing, CancelRequested, false);
+        assert!(cancel_requested.accepted);
+        assert_eq!(cancel_requested.phase, Installing);
+        let canceled = store_flow(Installing, Canceled, false);
+        assert!(canceled.accepted);
+        assert!(!canceled.close_window);
+        assert_eq!(canceled.phase, Available);
+        let retried = store_flow(canceled.phase, InstallRequested, false);
+        assert!(retried.accepted);
+        assert_eq!(retried.phase, Installing);
+
+        // Late progress after completion is ignored.
+        let done = store_flow(Installing, Installed, false);
+        assert!(done.accepted);
+        assert!(done.close_window);
+        assert_eq!(done.phase, NoUpdate);
+        let late = store_flow(done.phase, Progress, false);
+        assert!(!late.accepted);
+        assert_eq!(late.phase, NoUpdate);
+
+        // Completed while working updates the phase but never closes the window.
+        let completed_working = store_flow(Installing, Installed, true);
+        assert!(completed_working.accepted);
+        assert!(!completed_working.close_window);
+        assert_eq!(completed_working.phase, NoUpdate);
+
+        // Failure clears installing, cannot be dismissed while installing, and can be dismissed after.
+        let failed = store_flow(Installing, Failed, false);
+        assert!(failed.accepted);
+        assert!(!failed.close_window);
+        assert_eq!(failed.phase, FailedPhase);
+        let ignore_dismiss = store_flow(Installing, Dismissed, false);
+        assert!(!ignore_dismiss.accepted);
+        assert_eq!(ignore_dismiss.phase, Installing);
+        let dismissed = store_flow(FailedPhase, Dismissed, false);
+        assert!(dismissed.accepted);
+        assert_eq!(dismissed.phase, NoUpdate);
     }
 
     #[test]

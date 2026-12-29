@@ -13,8 +13,9 @@ path = "src/main.rs"
 store = [
     "windows/Foundation_Collections",
     "windows/Services_Store",
+    "windows/Win32_Security",
     "windows/Win32_System_Recovery",
-    "windows/Win32_System_WinRT",
+    "windows/Win32_System_Threading",
     "windows/Win32_UI_Shell",
 ]
 

@@ -15,10 +15,11 @@ use std::time::{Duration, Instant};
 pub mod update;
 
 pub use update::{
-    INSTALL_UPDATE_ARG, StoreUpdateFailure, StoreUpdateFinish, StoreUpdateState, UPDATE_FAILED_ARG,
-    UPDATE_REPO, UPDATED_ARG, UpdateInfo, check_for_update, download_update, fetch_repo_stars,
-    format_count, install_and_report, install_update, may_start_update, store_update_finish,
-    store_update_percent,
+    INSTALL_UPDATE_ARG, StoreFlowEvent, StoreFlowOutcome, StoreFlowPhase, StoreUpdateFailure,
+    StoreUpdateFinish, StoreUpdateProgress, StoreUpdateState, UPDATE_FAILED_ARG, UPDATE_REPO,
+    UPDATED_ARG, UpdateInfo, check_for_update, download_update, fetch_repo_stars, format_count,
+    install_and_report, install_update, may_start_job, may_start_update, store_flow,
+    store_update_finish, store_update_percent,
 };
 
 /// Hard output limit: 19 MB, under Discord's 20 MB free upload limit.
@@ -402,6 +403,54 @@ fn write_trim_volume(settings: &Path, volume: TrimVolume) -> Result<(), CoreErro
         values.insert("trim_volume".to_string(), volume.percent.into());
         values.insert("trim_muted".to_string(), volume.muted.into());
     })
+}
+
+const STORE_UPDATE_VERSION_KEY: &str = "store_update_version";
+
+fn read_store_update_version(settings: &Path) -> Option<String> {
+    read_settings(settings)
+        .get(STORE_UPDATE_VERSION_KEY)
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+}
+
+fn write_store_update_version(settings: &Path, version: Option<&str>) -> Result<(), CoreError> {
+    update_settings(settings, |values| match version {
+        Some(version) => {
+            values.insert(STORE_UPDATE_VERSION_KEY.to_string(), version.into());
+        }
+        None => {
+            values.remove(STORE_UPDATE_VERSION_KEY);
+        }
+    })
+}
+
+/// Version recorded before the last Store update install started.
+pub fn load_store_update_version() -> Option<String> {
+    settings_file().and_then(|path| read_store_update_version(&path))
+}
+
+/// Records the running version right before requesting a Store update install.
+pub fn remember_store_update_version(version: &str) -> Result<(), CoreError> {
+    settings_file().map_or(Ok(()), |path| {
+        write_store_update_version(&path, Some(version))
+    })
+}
+
+/// Clears the recorded Store update version, keeping other settings.
+pub fn clear_store_update_version() -> Result<(), CoreError> {
+    let Some(path) = settings_file() else {
+        return Ok(());
+    };
+    if read_store_update_version(&path).is_none() {
+        return Ok(());
+    }
+    write_store_update_version(&path, None)
+}
+
+/// Whether a Store restart really moved from the version recorded before installing.
+pub fn store_update_version_changed(recorded: Option<&str>, current: &str) -> bool {
+    recorded.is_some_and(|recorded| !recorded.is_empty() && recorded != current)
 }
 
 /// Volume last used in the Trim preview.
@@ -1429,6 +1478,33 @@ mod tests {
         assert_eq!(read_default_output_dir(&settings), Some(dir.clone()));
         write_save_beside_video(&settings, false).unwrap();
         assert!(!read_save_beside_video(&settings));
+        assert_eq!(read_default_output_dir(&settings), Some(dir.clone()));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_remember_pending_store_update_version() {
+        let dir = temp_dir("settings-store-update");
+        let settings = dir.join("settings.json");
+        write_default_output_dir(&settings, &dir).unwrap();
+        assert_eq!(read_store_update_version(&settings), None);
+        write_store_update_version(&settings, Some("1.5.15")).unwrap();
+        assert_eq!(
+            read_store_update_version(&settings).as_deref(),
+            Some("1.5.15")
+        );
+        assert_eq!(read_default_output_dir(&settings), Some(dir.clone()));
+        assert!(store_update_version_changed(Some("1.5.15"), "1.6.0"));
+        assert!(!store_update_version_changed(Some("1.6.0"), "1.6.0"));
+        assert!(!store_update_version_changed(Some(""), "1.6.0"));
+        assert!(!store_update_version_changed(None, "1.6.0"));
+        write_store_update_version(&settings, Some("1.6.0")).unwrap();
+        assert_eq!(
+            read_store_update_version(&settings).as_deref(),
+            Some("1.6.0")
+        );
+        write_store_update_version(&settings, None).unwrap();
+        assert_eq!(read_store_update_version(&settings), None);
         assert_eq!(read_default_output_dir(&settings), Some(dir.clone()));
         let _ = fs::remove_dir_all(&dir);
     }

@@ -16,8 +16,6 @@ use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
 
-#[cfg(feature = "store")]
-use borncompress_core::StoreUpdateFinish;
 #[cfg(not(feature = "store"))]
 use borncompress_core::UPDATE_FAILED_ARG;
 use borncompress_core::{
@@ -27,6 +25,12 @@ use borncompress_core::{
     free_output_path, get_video_duration, load_default_output_dir, load_save_beside_video,
     load_trim_volume, may_start_update, remember_output_dir, remember_save_beside_video,
     remember_trim_volume, remove_partial_output, same_file_path, should_copy_source,
+};
+#[cfg(feature = "store")]
+use borncompress_core::{
+    StoreFlowEvent, StoreFlowPhase, StoreUpdateFailure, StoreUpdateFinish, StoreUpdateProgress,
+    clear_store_update_version, load_store_update_version, may_start_job, store_flow,
+    store_update_version_changed,
 };
 #[cfg(not(feature = "store"))]
 use borncompress_core::{
@@ -118,10 +122,12 @@ impl UpdateFailure {
     }
 
     #[cfg(feature = "store")]
-    fn store(details: String) -> Self {
+    fn store_finish(finish: StoreUpdateFinish) -> Self {
         Self {
-            message: "Check your connection, or update from the Microsoft Store.",
-            details,
+            message: finish
+                .failure_message()
+                .unwrap_or_else(|| StoreUpdateFailure::Other.message()),
+            details: finish.failure_details().unwrap_or_default(),
         }
     }
 }
@@ -132,8 +138,14 @@ enum UpdateState {
     Available(UpdateInfo),
     #[cfg(feature = "store")]
     StoreAvailable,
+    #[cfg(not(feature = "store"))]
     Downloading {
         percent: u32,
+    },
+    #[cfg(feature = "store")]
+    StoreInstalling {
+        progress: StoreUpdateProgress,
+        cancelling: bool,
     },
     Failed(UpdateFailure),
 }
@@ -160,6 +172,15 @@ impl UiError {
             title: "Couldn't install the update".to_string(),
             message: "Try again, or download the installer from GitHub.".to_string(),
             details: format!("Windows Installer error {code}"),
+        }
+    }
+
+    #[cfg(feature = "store")]
+    fn busy() -> Self {
+        Self {
+            title: "BornCompress is busy".to_string(),
+            message: "Try again when the other window finishes.".to_string(),
+            details: String::new(),
         }
     }
 
@@ -284,18 +305,29 @@ enum Message {
     #[cfg(not(feature = "store"))]
     UpdateFound(UpdateInfo),
     #[cfg(feature = "store")]
-    StoreUpdateFound(store_update::StoreUpdate),
+    StoreCheckPrepared(store_update::StoreCheck),
+    #[cfg(feature = "store")]
+    StoreCheckReady,
+    #[cfg(feature = "store")]
+    StoreCheckTimedOut,
     InstallUpdate,
     #[cfg(feature = "store")]
-    StoreUpdateStarted(Result<(), String>),
+    StoreUpdateStarted(Result<store_update::StoreUpdateOperation, StoreUpdateFinish>),
+    #[cfg(feature = "store")]
+    StoreUpdateProgress(StoreUpdateProgress),
+    #[cfg(feature = "store")]
+    StoreUpdateCompleted,
     #[cfg(feature = "store")]
     StoreUpdateFinished(StoreUpdateFinish),
+    #[cfg(feature = "store")]
+    CancelStoreUpdate,
     DismissUpdate,
     DismissUpdated,
     #[cfg(not(feature = "store"))]
     StarsLoaded(u64),
     OpenRepo,
     OpenFeedback,
+    #[cfg(not(feature = "store"))]
     UpdateProgress(u32),
     #[cfg(not(feature = "store"))]
     UpdateDownloaded(Result<PathBuf, String>),
@@ -331,6 +363,12 @@ struct CompressApp {
     update: Option<UpdateState>,
     #[cfg(feature = "store")]
     store_update: Option<store_update::StoreUpdate>,
+    #[cfg(feature = "store")]
+    store_operation: Option<store_update::StoreUpdateOperation>,
+    #[cfg(feature = "store")]
+    store_check: Option<store_update::StoreCheck>,
+    #[cfg(feature = "store")]
+    activity_lock: Option<store_update::ActivityLock>,
     /// Reopened by a finished update.
     updated: bool,
     stars: Option<u64>,
@@ -347,6 +385,18 @@ impl Component for CompressApp {
         let (stars, stars_fresh) = load_repo_stars();
         #[cfg(feature = "store")]
         let stars: Option<u64> = None;
+        #[cfg(feature = "store")]
+        let updated = {
+            let restarted = input.update == Some(UpdateOutcome::Installed);
+            let previous = load_store_update_version();
+            let changed = store_update_version_changed(previous.as_deref(), APP_VERSION);
+            if restarted {
+                let _ = clear_store_update_version();
+            }
+            restarted && changed
+        };
+        #[cfg(not(feature = "store"))]
+        let updated = input.update == Some(UpdateOutcome::Installed);
         let mut app = Self {
             error: match input.update {
                 _ if tools.is_none() => Some(UiError::ffmpeg_missing()),
@@ -378,7 +428,13 @@ impl Component for CompressApp {
             update: None,
             #[cfg(feature = "store")]
             store_update: None,
-            updated: input.update == Some(UpdateOutcome::Installed),
+            #[cfg(feature = "store")]
+            store_operation: None,
+            #[cfg(feature = "store")]
+            store_check: None,
+            #[cfg(feature = "store")]
+            activity_lock: None,
+            updated,
             stars,
             drag_active: false,
         };
@@ -391,19 +447,14 @@ impl Component for CompressApp {
         {
             #[cfg(debug_assertions)]
             if let Some(update) = store_update::simulated() {
-                app.store_update = Some(update);
-                app.update = Some(UpdateState::StoreAvailable);
+                app.store_update_found(update);
                 return app;
             }
-            let completion = context.completion();
             let _ = context.run_window(move |window| {
-                let hwnd = window.as_raw() as usize;
-                thread::spawn(move || {
-                    if let Some(update) = store_update::check_for_update(hwnd) {
-                        let _ = completion.complete(Message::StoreUpdateFound(update));
-                    }
-                });
-                Message::WindowReady
+                match store_update::prepare_check(window.as_raw()) {
+                    Some(check) => Message::StoreCheckPrepared(check),
+                    None => Message::WindowReady,
+                }
             });
             app
         }
@@ -512,6 +563,10 @@ impl Component for CompressApp {
             }
             Message::Compress => {
                 if matches!(self.screen, Screen::Idle) {
+                    #[cfg(feature = "store")]
+                    if !may_start_job(self.store_update_busy()) {
+                        return;
+                    }
                     self.begin_job(context.completion());
                 }
             }
@@ -546,6 +601,17 @@ impl Component for CompressApp {
                     return;
                 };
                 if matches!(result, ContentDialogResult::Primary) {
+                    #[cfg(feature = "store")]
+                    {
+                        if !may_start_job(self.store_update_busy()) {
+                            return;
+                        }
+                        let Some(lock) = store_update::ActivityLock::acquire() else {
+                            self.error = Some(UiError::busy());
+                            return;
+                        };
+                        self.activity_lock = Some(lock);
+                    }
                     self.refresh_output();
                     if let Some(output) = &self.output {
                         pending.job.output = output.clone();
@@ -772,43 +838,137 @@ impl Component for CompressApp {
                 }
             }
             #[cfg(feature = "store")]
-            Message::StoreUpdateFound(update) => {
-                if self.update.is_none() {
-                    self.store_update = Some(update);
-                    self.update = Some(UpdateState::StoreAvailable);
+            Message::StoreCheckPrepared(mut check) => {
+                if self.store_check.is_some() || self.update.is_some() {
+                    return;
                 }
+                let Some(receiver) = check.take_receiver() else {
+                    return;
+                };
+                self.store_check = Some(check);
+                let completion = context.completion();
+                thread::spawn(move || {
+                    let message = match receiver.recv_timeout(store_update::CHECK_TIMEOUT) {
+                        Ok(()) => Message::StoreCheckReady,
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                            Message::StoreCheckTimedOut
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+                    };
+                    let _ = completion.complete(message);
+                });
+            }
+            #[cfg(feature = "store")]
+            Message::StoreCheckReady => {
+                let Some(check) = self.store_check.take() else {
+                    return;
+                };
+                if self.update.is_some() {
+                    return;
+                }
+                if let Some(update) = check.finish() {
+                    self.store_update_found(update);
+                }
+            }
+            #[cfg(feature = "store")]
+            Message::StoreCheckTimedOut => {
+                let Some(check) = self.store_check.take() else {
+                    return;
+                };
+                check.timeout();
             }
             #[cfg(feature = "store")]
             Message::StoreUpdateStarted(result) => {
-                if let Err(error) = result
-                    && matches!(self.update, Some(UpdateState::Downloading { .. }))
-                {
-                    self.store_update = None;
-                    self.update = Some(UpdateState::Failed(UpdateFailure::store(error)));
+                let phase = self.store_phase();
+                match result {
+                    Ok(operation) => {
+                        if phase != StoreFlowPhase::Installing {
+                            operation.cancel();
+                            return;
+                        }
+                        if self.store_cancelling() {
+                            operation.cancel();
+                        }
+                        let terminal = operation.terminal_finish();
+                        self.store_operation = Some(operation);
+                        if let Some(finish) = terminal {
+                            self.on_store_finished(finish, context);
+                        }
+                    }
+                    Err(finish) => {
+                        let outcome = store_flow(phase, StoreFlowEvent::Failed, self.working());
+                        if outcome.accepted {
+                            self.store_fail(finish);
+                        }
+                    }
                 }
             }
             #[cfg(feature = "store")]
-            Message::StoreUpdateFinished(finish) => match finish {
-                StoreUpdateFinish::Installed => {
-                    self.store_update = None;
-                    self.update = None;
-                    let _ = context.close_window();
+            Message::StoreUpdateProgress(progress) => {
+                let outcome =
+                    store_flow(self.store_phase(), StoreFlowEvent::Progress, self.working());
+                if !outcome.accepted {
+                    return;
                 }
-                StoreUpdateFinish::Canceled => {
-                    self.update = Some(UpdateState::StoreAvailable);
+                if let Some(UpdateState::StoreInstalling {
+                    progress: current, ..
+                }) = &mut self.update
+                {
+                    *current = progress;
                 }
-                StoreUpdateFinish::Failed(failure) => {
-                    self.store_update = None;
-                    self.update = Some(UpdateState::Failed(UpdateFailure::store(
-                        failure.details().to_string(),
-                    )));
+            }
+            #[cfg(feature = "store")]
+            Message::StoreUpdateCompleted => {
+                if self.store_phase() != StoreFlowPhase::Installing {
+                    return;
                 }
-            },
+                let Some(operation) = self.store_operation.as_ref() else {
+                    return;
+                };
+                let Some(finish) = operation.terminal_finish() else {
+                    return;
+                };
+                self.on_store_finished(finish, context);
+            }
+            #[cfg(feature = "store")]
+            Message::StoreUpdateFinished(finish) => self.on_store_finished(finish, context),
+            #[cfg(feature = "store")]
+            Message::CancelStoreUpdate => {
+                let outcome = store_flow(
+                    self.store_phase(),
+                    StoreFlowEvent::CancelRequested,
+                    self.working(),
+                );
+                if !outcome.accepted {
+                    return;
+                }
+                if let Some(UpdateState::StoreInstalling { cancelling, .. }) = &mut self.update {
+                    if *cancelling {
+                        return;
+                    }
+                    *cancelling = true;
+                }
+                if let Some(operation) = &self.store_operation {
+                    operation.cancel();
+                }
+            }
             Message::DismissUpdate => {
-                self.update = None;
                 #[cfg(feature = "store")]
                 {
+                    let outcome = store_flow(
+                        self.store_phase(),
+                        StoreFlowEvent::Dismissed,
+                        self.working(),
+                    );
+                    if !outcome.accepted {
+                        return;
+                    }
+                    self.update = None;
                     self.store_update = None;
+                }
+                #[cfg(not(feature = "store"))]
+                {
+                    self.update = None;
                 }
             }
             Message::DismissUpdated => self.updated = false,
@@ -862,24 +1022,47 @@ impl Component for CompressApp {
                 }
                 #[cfg(feature = "store")]
                 if matches!(self.update, Some(UpdateState::StoreAvailable)) {
+                    let outcome = store_flow(
+                        self.store_phase(),
+                        StoreFlowEvent::InstallRequested,
+                        self.working(),
+                    );
+                    if !outcome.accepted {
+                        return;
+                    }
                     let Some(pending) = self.store_update.clone() else {
                         return;
                     };
+                    let Some(lock) = store_update::ActivityLock::acquire() else {
+                        self.error = Some(UiError::busy());
+                        return;
+                    };
+                    self.activity_lock = Some(lock);
                     self.error = None;
                     self.updated = false;
-                    self.update = Some(UpdateState::Downloading { percent: 0 });
+                    self.store_operation = None;
+                    self.update = Some(UpdateState::StoreInstalling {
+                        progress: StoreUpdateProgress {
+                            percent: 0,
+                            installing: false,
+                        },
+                        cancelling: false,
+                    });
                     let completion = context.completion();
                     let queued = context.run_window(move |window| {
                         let result = store_update::start(window.as_raw(), pending, completion);
                         Message::StoreUpdateStarted(result)
                     });
                     if !queued {
-                        self.update = Some(UpdateState::Failed(UpdateFailure::store(
-                            "Couldn't start the update.".to_string(),
-                        )));
+                        let outcome =
+                            store_flow(self.store_phase(), StoreFlowEvent::Failed, self.working());
+                        if outcome.accepted {
+                            self.store_fail(StoreUpdateFinish::failed_other(None));
+                        }
                     }
                 }
             }
+            #[cfg(not(feature = "store"))]
             Message::UpdateProgress(percent) => {
                 if let Some(UpdateState::Downloading { percent: current }) = &mut self.update {
                     *current = percent;
@@ -1061,9 +1244,16 @@ impl CompressApp {
             Some(_) if main_screen => 148.0,
             _ => 0.0,
         };
-        let update_extra = if self.update.is_some() && main_screen {
+        #[cfg(feature = "store")]
+        let banner_screen = main_screen || matches!(self.screen, Screen::Working { .. });
+        #[cfg(not(feature = "store"))]
+        let banner_screen = main_screen;
+        let update_extra = if self.update.is_some() && banner_screen {
             match &self.update {
+                #[cfg(not(feature = "store"))]
                 Some(UpdateState::Downloading { .. }) => 108.0,
+                #[cfg(feature = "store")]
+                Some(UpdateState::StoreInstalling { .. }) => 108.0,
                 _ => 88.0,
             }
         } else {
@@ -1125,6 +1315,17 @@ impl CompressApp {
             self.error = Some(UiError::ffmpeg_missing());
             return;
         };
+        #[cfg(feature = "store")]
+        {
+            if !may_start_job(self.store_update_busy()) {
+                return;
+            }
+            let Some(lock) = store_update::ActivityLock::acquire() else {
+                self.error = Some(UiError::busy());
+                return;
+            };
+            self.activity_lock = Some(lock);
+        }
         let cancel = CancelFlag::new();
         let trim = self.trim;
         self.cancel_flag = Some(cancel.clone());
@@ -1152,25 +1353,134 @@ impl CompressApp {
             }
             WorkerEvent::NeedsConfirm { job } => {
                 if matches!(self.screen, Screen::Working { .. }) {
+                    #[cfg(feature = "store")]
+                    {
+                        self.activity_lock = None;
+                    }
                     self.pending = Some(Pending { job });
                     self.cancel_flag = None;
                     self.screen = Screen::Idle;
                 }
             }
             WorkerEvent::Done { output, size_mb } => {
+                #[cfg(feature = "store")]
+                {
+                    self.activity_lock = None;
+                }
                 self.cancel_flag = None;
                 self.pending = None;
                 self.error = None;
                 self.screen = Screen::Done { output, size_mb };
             }
             WorkerEvent::Cancelled => {
+                #[cfg(feature = "store")]
+                {
+                    self.activity_lock = None;
+                }
                 self.cancel_flag = None;
                 self.screen = Screen::Idle;
             }
             WorkerEvent::Failed { kind, details } => {
+                #[cfg(feature = "store")]
+                {
+                    self.activity_lock = None;
+                }
                 self.cancel_flag = None;
                 self.screen = Screen::Idle;
                 self.error = Some(UiError::from_failure(kind, details));
+            }
+        }
+    }
+
+    #[cfg(feature = "store")]
+    fn working(&self) -> bool {
+        matches!(self.screen, Screen::Working { .. })
+    }
+
+    #[cfg(feature = "store")]
+    fn store_update_busy(&self) -> bool {
+        matches!(self.update, Some(UpdateState::StoreInstalling { .. }))
+    }
+
+    #[cfg(feature = "store")]
+    fn store_phase(&self) -> StoreFlowPhase {
+        match self.update.as_ref() {
+            Some(UpdateState::StoreAvailable) => StoreFlowPhase::Available,
+            Some(UpdateState::StoreInstalling { .. }) => StoreFlowPhase::Installing,
+            Some(UpdateState::Failed(_)) => StoreFlowPhase::Failed,
+            None => StoreFlowPhase::None,
+        }
+    }
+
+    #[cfg(feature = "store")]
+    fn store_cancelling(&self) -> bool {
+        matches!(
+            self.update,
+            Some(UpdateState::StoreInstalling {
+                cancelling: true,
+                ..
+            })
+        )
+    }
+
+    #[cfg(feature = "store")]
+    fn store_update_found(&mut self, update: store_update::StoreUpdate) {
+        let outcome = store_flow(self.store_phase(), StoreFlowEvent::Found, self.working());
+        if outcome.accepted {
+            self.store_update = Some(update);
+            self.update = Some(UpdateState::StoreAvailable);
+        }
+    }
+
+    #[cfg(feature = "store")]
+    fn store_fail(&mut self, finish: StoreUpdateFinish) {
+        self.store_update = None;
+        self.store_operation = None;
+        store_update::unregister_restart();
+        let _ = clear_store_update_version();
+        self.activity_lock = None;
+        self.update = Some(UpdateState::Failed(UpdateFailure::store_finish(finish)));
+    }
+
+    #[cfg(feature = "store")]
+    fn on_store_finished(&mut self, finish: StoreUpdateFinish, context: &ComponentContext<Self>) {
+        match finish {
+            StoreUpdateFinish::Installed => {
+                let outcome = store_flow(
+                    self.store_phase(),
+                    StoreFlowEvent::Installed,
+                    self.working(),
+                );
+                if !outcome.accepted {
+                    return;
+                }
+                self.activity_lock = None;
+                self.store_operation = None;
+                self.store_update = None;
+                self.update = None;
+                if outcome.close_window {
+                    let _ = context.close_window();
+                }
+            }
+            StoreUpdateFinish::Canceled => {
+                let outcome =
+                    store_flow(self.store_phase(), StoreFlowEvent::Canceled, self.working());
+                if !outcome.accepted {
+                    return;
+                }
+                self.activity_lock = None;
+                self.store_operation = None;
+                store_update::unregister_restart();
+                let _ = clear_store_update_version();
+                self.update = Some(UpdateState::StoreAvailable);
+            }
+            finish @ StoreUpdateFinish::Failed { .. } => {
+                let outcome =
+                    store_flow(self.store_phase(), StoreFlowEvent::Failed, self.working());
+                if !outcome.accepted {
+                    return;
+                }
+                self.store_fail(finish);
             }
         }
     }
@@ -1350,13 +1660,16 @@ impl CompressApp {
             #[cfg(not(feature = "store"))]
             UpdateState::Available(info) => Some(update_available_banner(
                 format!("Version {} is available", info.version),
+                true,
                 context,
             )),
             #[cfg(feature = "store")]
             UpdateState::StoreAvailable => Some(update_available_banner(
                 "Update available".to_string(),
+                !self.working(),
                 context,
             )),
+            #[cfg(not(feature = "store"))]
             UpdateState::Downloading { percent } => {
                 let label = TextBlock::new()
                     .text(format!("Downloading update… {percent}%"))
@@ -1366,6 +1679,45 @@ impl CompressApp {
                     .maximum(100.0)
                     .value(f64::from(*percent));
                 Some(StackPanel::new().spacing(6.0).children((label, bar)).into())
+            }
+            #[cfg(feature = "store")]
+            UpdateState::StoreInstalling {
+                progress,
+                cancelling,
+            } => {
+                let text = if progress.installing {
+                    format!("Installing update… {}%", progress.percent)
+                } else {
+                    format!("Downloading update… {}%", progress.percent)
+                };
+                let label = TextBlock::new()
+                    .text(text)
+                    .font_size(14.0)
+                    .vertical_alignment(VerticalAlignment::Center)
+                    .grid_column(0);
+                let cancel = Button::new()
+                    .content(if *cancelling {
+                        "Cancelling…"
+                    } else {
+                        "Cancel"
+                    })
+                    .is_enabled(!*cancelling)
+                    .grid_column(1)
+                    .on_click(context.callback(|()| Message::CancelStoreUpdate));
+                let header = Grid::new()
+                    .columns([GridLength::STAR, GridLength::Auto])
+                    .column_spacing(8.0)
+                    .children((label, cancel));
+                let bar = ProgressBar::new()
+                    .minimum(0.0)
+                    .maximum(100.0)
+                    .value(f64::from(progress.percent));
+                Some(
+                    StackPanel::new()
+                        .spacing(6.0)
+                        .children((header, bar))
+                        .into(),
+                )
             }
             UpdateState::Failed(failure) => {
                 let bar = InfoBar::new()
@@ -1502,13 +1854,17 @@ impl CompressApp {
                     None,
                     Some(context.callback(|()| Message::OpenTrim)),
                 ));
+                #[cfg(feature = "store")]
+                let can_compress = self.output.is_some() && may_start_job(self.store_update_busy());
+                #[cfg(not(feature = "store"))]
+                let can_compress = self.output.is_some();
                 items.push(
                     Button::new()
                         .style(ButtonStyle::Accent)
                         .content("Compress to ~19MB")
                         .horizontal_alignment(HorizontalAlignment::Stretch)
                         .horizontal_content_alignment(HorizontalAlignment::Center)
-                        .is_enabled(self.output.is_some())
+                        .is_enabled(can_compress)
                         .on_click(context.callback(|()| Message::Compress))
                         .into(),
                 );
@@ -1525,6 +1881,10 @@ impl CompressApp {
         context: &mut ViewContext<Self>,
     ) -> View {
         let mut items: Vec<View> = Vec::new();
+        #[cfg(feature = "store")]
+        if let Some(banner) = self.update_banner(context) {
+            items.push(banner);
+        }
         items.push(
             TextBlock::new()
                 .text("Compressing")
@@ -1628,7 +1988,11 @@ impl CompressApp {
     }
 }
 
-fn update_available_banner(text: String, context: &mut ViewContext<CompressApp>) -> View {
+fn update_available_banner(
+    text: String,
+    install_enabled: bool,
+    context: &mut ViewContext<CompressApp>,
+) -> View {
     let text = TextBlock::new()
         .text(text)
         .font_size(14.0)
@@ -1642,6 +2006,7 @@ fn update_available_banner(text: String, context: &mut ViewContext<CompressApp>)
         .children((
             Button::new()
                 .content("Install update")
+                .is_enabled(install_enabled)
                 .on_click(context.callback(|()| Message::InstallUpdate)),
             Button::new()
                 .style(ButtonStyle::Subtle)
