@@ -7,11 +7,19 @@ param(
 # Submits a Store package without replacing or deleting a pending submission.
 # msstore publish deletes an existing PendingApplicationSubmission when the app has a
 # published submission, so this script examines the pending submission first:
-# - a committed submission (commit/certification/publishing/published) for this exact
-#   package version exits 0 without submitting, so a failed release job can be rerun;
-# - a committed submission for another version, an uncommitted draft or a failed commit
-#   stops with its status reported (a person may review/delete a draft in Partner Center);
-# - a published submission for this exact package version exits 0 without submitting.
+# - PendingDelete package entries are ignored (msstore publish marks the old package
+#   PendingDelete when updating a submission and adds the new package with a blank version
+#   and FileName set to the local file's leaf name);
+# - a committed submission (commit/pre-processing/certification/publishing/published)
+#   already containing the local package exits 0 without submitting, so a failed release
+#   job can be rerun; a matching committed last-published submission exits 0 the same way;
+# - a non-PendingDelete package matches when its Version equals the local package version,
+#   or, when its Version is blank, when its leaf FileName equals the submitted package's
+#   leaf file name;
+# - uncommitted drafts, failed submissions, or a committed submission without a matching
+#   package stop with their status reported (a person may review/delete a draft in Partner
+#   Center);
+# - uncommitted and failed submissions never skip, even if a package matches.
 # publish waits for commit processing (CommitStarted) to finish, then returns; it does
 # not wait for certification.
 # Store credentials are configured by the caller; this script never receives them.
@@ -199,15 +207,20 @@ if ([string]::IsNullOrWhiteSpace($script:MsStorePath)) { throw 'Could not resolv
 function Invoke-MsStore {
     param(
         [Parameter(Mandatory = $true)][string[]]$Arguments,
-        [switch]$EchoOutput
+        [switch]$EchoOutput,
+        [switch]$OutputErrorDetail
     )
 
     # Stream progress/status output as it arrives while capturing both streams.
     # Output is captured separately for JSON; -EchoOutput also streams stdout (used for publish).
+    # -OutputErrorDetail is only for publish, whose stdout may be streamed; JSON commands never
+    # echo or include stdout on failure because submission JSON contains a SAS FileUploadUrl.
     $result = [BornCompress.MsStoreCliRunner]::Run($script:MsStorePath, [string[]]$Arguments, [bool]$EchoOutput.IsPresent, $true)
     if ($result.ExitCode -ne 0) {
         $detail = $result.Error.Trim()
-        if ([string]::IsNullOrWhiteSpace($detail)) { $detail = $result.Output.Trim() }
+        if ([string]::IsNullOrWhiteSpace($detail) -and $OutputErrorDetail.IsPresent) {
+            $detail = $result.Output.Trim()
+        }
         if ([string]::IsNullOrWhiteSpace($detail)) { $detail = '(no output)' }
         throw "msstore $($Arguments -join ' ') failed with exit code $($result.ExitCode): $detail"
     }
@@ -239,26 +252,45 @@ function Get-StoreSubmission {
     if ([string]::IsNullOrWhiteSpace($status)) {
         throw "Store $Context submission $submissionId has no status; refusing to submit"
     }
-    $versions = @()
+    $packages = @()
     if ($null -ne $submission.ApplicationPackages) {
-        $versions = @($submission.ApplicationPackages |
-            ForEach-Object { [string]$_.Version } |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
-            Select-Object -Unique)
+        foreach ($packageEntry in @($submission.ApplicationPackages)) {
+            if ($null -eq $packageEntry) { continue }
+            $packages += [pscustomobject]@{
+                Version    = [string]$packageEntry.Version
+                FileStatus = [string]$packageEntry.FileStatus
+                FileName   = [string]$packageEntry.FileName
+            }
+        }
     }
     return [pscustomobject]@{
         Id       = $submissionId
         Status   = $status
-        Versions = $versions
+        Packages = $packages
         Json     = $submission
     }
 }
 
+function Get-PackageSummary {
+    param($Packages)
+    $parts = @()
+    foreach ($package in $Packages) {
+        $version = $package.Version
+        if ([string]::IsNullOrWhiteSpace($version)) { $version = '(blank)' }
+        $fileStatus = $package.FileStatus
+        if ([string]::IsNullOrWhiteSpace($fileStatus)) { $fileStatus = '(none)' }
+        $fileName = $package.FileName
+        if ([string]::IsNullOrWhiteSpace($fileName)) { $fileName = '(none)' }
+        $parts += "FileName=$fileName FileStatus=$fileStatus Version=$version"
+    }
+    if ($parts.Count -eq 0) { return '(none)' }
+    return ($parts -join '; ')
+}
+
 function Get-SubmissionSummary {
     param($Submission)
-    $versions = '(none)'
-    if ($Submission.Versions.Count -gt 0) { $versions = $Submission.Versions -join ', ' }
-    return "submission $($Submission.Id) status=$($Submission.Status) package versions=$versions"
+    $packages = Get-PackageSummary -Packages $Submission.Packages
+    return "submission $($Submission.Id) status=$($Submission.Status) packages=[$packages]"
 }
 
 function Get-SubmissionErrors {
@@ -281,18 +313,32 @@ function Test-CommittedStatus {
     return (@('CommitStarted', 'PreProcessing', 'Certification', 'PendingPublication', 'Publishing', 'Published', 'Release') -contains $Status)
 }
 
-function Test-ExactPackageVersion {
-    param($Submission, [string]$PackageVersion)
-    if ($Submission.Versions.Count -eq 0) { return $false }
-    foreach ($version in $Submission.Versions) {
-        if ($version -ne $PackageVersion) { return $false }
+function Test-PackageMatch {
+    param(
+        [Parameter(Mandatory = $true)]$Submission,
+        [Parameter(Mandatory = $true)][string]$PackageVersion,
+        [Parameter(Mandatory = $true)][string]$PackageFileName
+    )
+    foreach ($package in $Submission.Packages) {
+        if ($package.FileStatus -eq 'PendingDelete') { continue }
+        if (-not [string]::IsNullOrWhiteSpace($package.Version)) {
+            if ($package.Version -eq $PackageVersion) { return $true }
+            continue
+        }
+        if (-not [string]::IsNullOrWhiteSpace($package.FileName)) {
+            $entryFileName = [IO.Path]::GetFileName($package.FileName)
+            if ([string]::Equals($entryFileName, $PackageFileName, [StringComparison]::OrdinalIgnoreCase)) {
+                return $true
+            }
+        }
     }
-    return $true
+    return $false
 }
 
 Write-Host "Reading package version from $resolvedPackage"
 $packageVersion = Get-MsixVersion -Path $resolvedPackage
-Write-Host "Checking Microsoft Store product $ProductId for pending or published submissions (package version $packageVersion)"
+$packageFileName = [IO.Path]::GetFileName($resolvedPackage)
+Write-Host "Checking Microsoft Store product $ProductId for pending or published submissions (local package $packageFileName, version $packageVersion)"
 
 $appsResult = Invoke-MsStore -Arguments @('--output-stream', 'stderr', 'apps', 'get', $ProductId)
 try {
@@ -312,16 +358,15 @@ if (-not [string]::IsNullOrWhiteSpace($pendingId)) {
     Write-Host "Product $ProductId has pending submission $pendingId; checking its status"
     $submission = Get-StoreSubmission -Id $ProductId -ExpectedId $pendingId -Context 'pending'
     $summary = Get-SubmissionSummary -Submission $submission
-    Write-Host "Pending Store $summary; local package version is $packageVersion"
+    Write-Host "Pending Store $summary; local package is $packageFileName (version $packageVersion)"
 
     if (Test-CommittedStatus -Status $submission.Status) {
-        if (Test-ExactPackageVersion -Submission $submission -PackageVersion $packageVersion) {
-            Write-Host "Microsoft Store pending submission already covers package version $packageVersion (status $($submission.Status)); skipping msstore publish."
+        if (Test-PackageMatch -Submission $submission -PackageVersion $packageVersion -PackageFileName $packageFileName) {
+            Write-Host "Microsoft Store pending submission already covers local package $packageFileName (version $packageVersion) with status $($submission.Status); skipping msstore publish."
             exit 0
         }
-        $versions = '(none)'
-        if ($submission.Versions.Count -gt 0) { $versions = $submission.Versions -join ', ' }
-        throw "Microsoft Store pending submission $($submission.Id) is $($submission.Status) for package version(s) $versions, not local package version $packageVersion. Refusing to submit over or replace it; check Partner Center and wait for it to finish."
+        $packages = Get-PackageSummary -Packages $submission.Packages
+        throw "Microsoft Store pending submission $($submission.Id) is $($submission.Status) with packages [$packages], which do not match local package $packageFileName (version $packageVersion). Refusing to submit over or replace it; check Partner Center and wait for it to finish."
     }
 
     $errors = Get-SubmissionErrors -Submission $submission
@@ -341,8 +386,8 @@ if (-not [string]::IsNullOrWhiteSpace($lastPublishedId)) {
     Write-Host "No pending submission; checking last published submission $lastPublishedId"
     $lastSubmission = Get-StoreSubmission -Id $ProductId -ExpectedId $lastPublishedId -Context 'last published'
     Write-Host "Last published Store $(Get-SubmissionSummary -Submission $lastSubmission)"
-    if ((Test-CommittedStatus -Status $lastSubmission.Status) -and (Test-ExactPackageVersion -Submission $lastSubmission -PackageVersion $packageVersion)) {
-        Write-Host "Microsoft Store last submission already covers package version $packageVersion (status $($lastSubmission.Status)); skipping msstore publish."
+    if ((Test-CommittedStatus -Status $lastSubmission.Status) -and (Test-PackageMatch -Submission $lastSubmission -PackageVersion $packageVersion -PackageFileName $packageFileName)) {
+        Write-Host "Microsoft Store last published submission already covers local package $packageFileName (version $packageVersion) with status $($lastSubmission.Status); skipping msstore publish."
         exit 0
     }
 } else {
@@ -352,5 +397,5 @@ if (-not [string]::IsNullOrWhiteSpace($lastPublishedId)) {
 Write-Host "Submitting $resolvedPackage to Microsoft Store product $ProductId"
 $publishResult = Invoke-MsStore -Arguments @(
     '--output-stream', 'stderr', 'publish', $resolvedPackage, '--appId', $ProductId, '--uploadTimeout', [string]$UploadTimeoutSeconds
-) -EchoOutput
+) -EchoOutput -OutputErrorDetail
 Write-Host "Microsoft Store submission committed for product $ProductId"
