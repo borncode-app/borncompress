@@ -53,6 +53,11 @@ const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const BUSY_TITLE: &str = "BornCompress is busy";
 #[cfg(feature = "store")]
 const BUSY_MESSAGE: &str = "Try again when the other window finishes.";
+#[cfg(feature = "store")]
+const LOCK_UNAVAILABLE_TITLE: &str = "Couldn't install the update";
+#[cfg(feature = "store")]
+const LOCK_UNAVAILABLE_MESSAGE: &str =
+    "Couldn't access the app data folder. Reinstall BornCompress.";
 const VIDEO_EXTENSIONS: [&str; 15] = [
     "mp4", "mkv", "avi", "mov", "webm", "m4v", "wmv", "flv", "ts", "mts", "m2ts", "mpg", "mpeg",
     "3gp", "ogv",
@@ -136,13 +141,36 @@ impl UpdateFailure {
     }
 }
 
+#[cfg(feature = "store")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StoreIssue {
+    Busy,
+    Unavailable,
+}
+
+#[cfg(feature = "store")]
+fn store_issue(error: ActivityLockError) -> StoreIssue {
+    match error {
+        ActivityLockError::Busy => StoreIssue::Busy,
+        ActivityLockError::Unavailable => StoreIssue::Unavailable,
+    }
+}
+
+#[cfg(feature = "store")]
+fn store_issue_text(issue: StoreIssue) -> (&'static str, &'static str) {
+    match issue {
+        StoreIssue::Busy => (BUSY_TITLE, BUSY_MESSAGE),
+        StoreIssue::Unavailable => (LOCK_UNAVAILABLE_TITLE, LOCK_UNAVAILABLE_MESSAGE),
+    }
+}
+
 #[derive(Clone)]
 enum UpdateState {
     #[cfg(not(feature = "store"))]
     Available(UpdateInfo),
     #[cfg(feature = "store")]
     StoreAvailable {
-        busy: bool,
+        issue: Option<StoreIssue>,
     },
     #[cfg(not(feature = "store"))]
     Downloading {
@@ -328,7 +356,7 @@ enum Message {
     #[cfg(feature = "store")]
     CancelStoreUpdate,
     #[cfg(feature = "store")]
-    DismissStoreBusy,
+    DismissStoreIssue,
     DismissUpdate,
     DismissUpdated,
     #[cfg(not(feature = "store"))]
@@ -610,16 +638,12 @@ impl Component for CompressApp {
                 {
                     if !may_start_job(self.store_update_busy()) {
                         self.error = Some(UiError::busy());
-                        self.pending = Some(pending);
-                        self.rearm_confirm_close_guard(context);
                         return;
                     }
                     let lock = match ActivityLock::try_shared() {
                         Ok(lock) => Some(lock),
                         Err(ActivityLockError::Busy) => {
                             self.error = Some(UiError::busy());
-                            self.pending = Some(pending);
-                            self.rearm_confirm_close_guard(context);
                             return;
                         }
                         Err(ActivityLockError::Unavailable) => None,
@@ -964,9 +988,9 @@ impl Component for CompressApp {
                 }
             }
             #[cfg(feature = "store")]
-            Message::DismissStoreBusy => {
-                if let Some(UpdateState::StoreAvailable { busy }) = &mut self.update {
-                    *busy = false;
+            Message::DismissStoreIssue => {
+                if let Some(UpdateState::StoreAvailable { issue }) = &mut self.update {
+                    *issue = None;
                 }
             }
             Message::DismissUpdate => {
@@ -1050,11 +1074,14 @@ impl Component for CompressApp {
                     let Some(pending) = self.store_update.clone() else {
                         return;
                     };
-                    let Ok(lock) = ActivityLock::try_exclusive() else {
-                        if let Some(UpdateState::StoreAvailable { busy }) = &mut self.update {
-                            *busy = true;
+                    let lock = match ActivityLock::try_exclusive() {
+                        Ok(lock) => lock,
+                        Err(error) => {
+                            if let Some(UpdateState::StoreAvailable { issue }) = &mut self.update {
+                                *issue = Some(store_issue(error));
+                            }
+                            return;
                         }
-                        return;
                     };
                     self.install_lock = Some(lock);
                     self.error = None;
@@ -1279,7 +1306,7 @@ impl CompressApp {
                 #[cfg(not(feature = "store"))]
                 Some(UpdateState::Downloading { .. }) => 108.0,
                 #[cfg(feature = "store")]
-                Some(UpdateState::StoreAvailable { busy: true }) => 184.0,
+                Some(UpdateState::StoreAvailable { issue: Some(_) }) => 184.0,
                 #[cfg(feature = "store")]
                 Some(UpdateState::StoreInstalling { .. }) => 108.0,
                 _ => 88.0,
@@ -1346,6 +1373,7 @@ impl CompressApp {
         #[cfg(feature = "store")]
         {
             if !may_start_job(self.store_update_busy()) {
+                self.error = Some(UiError::busy());
                 return;
             }
             let lock = match ActivityLock::try_shared() {
@@ -1475,7 +1503,7 @@ impl CompressApp {
         let outcome = store_flow(self.store_phase(), StoreFlowEvent::Found, self.working());
         if outcome.accepted {
             self.store_update = Some(update);
-            self.update = Some(UpdateState::StoreAvailable { busy: false });
+            self.update = Some(UpdateState::StoreAvailable { issue: None });
         }
     }
 
@@ -1520,7 +1548,7 @@ impl CompressApp {
                 store_update::unregister_restart();
                 let _ = clear_store_update_version(APP_VERSION);
                 self.install_lock = None;
-                self.update = Some(UpdateState::StoreAvailable { busy: false });
+                self.update = Some(UpdateState::StoreAvailable { issue: None });
             }
             finish @ StoreUpdateFinish::Failed { .. } => {
                 let outcome =
@@ -1712,30 +1740,30 @@ impl CompressApp {
                 context,
             )),
             #[cfg(feature = "store")]
-            UpdateState::StoreAvailable { busy } => {
+            UpdateState::StoreAvailable { issue } => {
                 let banner = update_available_banner(
                     "Update available".to_string(),
                     !self.working(),
                     context,
                 );
-                if !*busy {
-                    Some(banner)
-                } else {
-                    let error: View = InfoBar::new()
-                        .is_open(true)
-                        .severity(InfoBarSeverity::Error)
-                        .title(BUSY_TITLE)
-                        .message(BUSY_MESSAGE)
-                        .is_closable(true)
-                        .on_closed(context.callback(|()| Message::DismissStoreBusy))
-                        .into();
-                    Some(
-                        StackPanel::new()
-                            .spacing(8.0)
-                            .children((banner, error))
-                            .into(),
-                    )
-                }
+                let Some(issue) = *issue else {
+                    return Some(banner);
+                };
+                let (title, message) = store_issue_text(issue);
+                let error: View = InfoBar::new()
+                    .is_open(true)
+                    .severity(InfoBarSeverity::Error)
+                    .title(title)
+                    .message(message)
+                    .is_closable(true)
+                    .on_closed(context.callback(|()| Message::DismissStoreIssue))
+                    .into();
+                Some(
+                    StackPanel::new()
+                        .spacing(8.0)
+                        .children((banner, error))
+                        .into(),
+                )
             }
             #[cfg(not(feature = "store"))]
             UpdateState::Downloading { percent } => {
@@ -2593,6 +2621,24 @@ mod tests {
         let video = parse(&["clip.mp4"]);
         assert_eq!(video.path, Some(PathBuf::from("clip.mp4")));
         assert_eq!(video.update, None);
+    }
+
+    #[cfg(feature = "store")]
+    #[test]
+    fn install_lock_errors_distinguish_busy_and_unavailable() {
+        assert_eq!(store_issue(ActivityLockError::Busy), StoreIssue::Busy);
+        assert_eq!(
+            store_issue(ActivityLockError::Unavailable),
+            StoreIssue::Unavailable
+        );
+        assert_eq!(
+            store_issue_text(StoreIssue::Busy),
+            (BUSY_TITLE, BUSY_MESSAGE)
+        );
+        assert_eq!(
+            store_issue_text(StoreIssue::Unavailable),
+            (LOCK_UNAVAILABLE_TITLE, LOCK_UNAVAILABLE_MESSAGE)
+        );
     }
 
     #[test]

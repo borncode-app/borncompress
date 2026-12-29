@@ -116,7 +116,10 @@ native/
   `%APPDATA%\BornCompress\activity.lock`; encoding takes a shared lock on the same file, so two
   windows compress at once while an install excludes compression and another install. Closing the
   handle releases the lock, including after a crash; if the file cannot be opened, encoding
-  continues and install is refused. `context.run_window` then runs on the UI thread:
+  continues and `Install update` shows `Couldn't install the update` / `Couldn't access the app
+  data folder. Reinstall BornCompress.` in the update banner, keeping the update available for
+  retry; `ActivityLockError::Busy` keeps the busy InfoBar instead. `context.run_window` then runs
+  on the UI thread:
   `IInitializeWithWindow`, records `store_update_version` in settings, calls
   `RegisterApplicationRestart("--updated", RESTART_NO_CRASH | RESTART_NO_HANG)` immediately before
   building an `IIterable<StorePackageUpdate>` and calling
@@ -141,8 +144,9 @@ native/
   `Cancelling...` is reset and Cancel is enabled again. Compression is blocked while installing
   (`may_start_job` in `begin_job` and `ConfirmClosed`, disabled button); a conflicting shared or
   exclusive file lock produces the busy InfoBar, with the pending update kept and shown in the
-  update banner on Trim. If the over-5-minute confirmation meets a busy lock, the pending job is
-  kept and the close guard is rearmed so retry works. GitHub update check/download/msiexec,
+  update banner on Trim. If the over-5-minute confirmation meets a busy lock, the confirmation
+  closes so the busy InfoBar is visible and the selected video can be submitted again; the start
+  path in `begin_job` also shows the busy InfoBar when blocked. GitHub update check/download/msiexec,
   `StarsLoaded`/star requests and `--update-failed` are cfg-gated out of this build; Store
   modules/features are cfg-gated out of the MSI build.
 - **Cancellation**: `CancelFlag` is an `Arc<AtomicBool>` watched by a helper thread in `run_ffmpeg`;

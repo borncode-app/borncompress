@@ -5,6 +5,12 @@
 
 ---
 
+## 2026-12-30: Store lock errors and long-video busy feedback (1.6.1)
+
+- **Decision**: `Install update` matches `ActivityLockError::Busy` and `Unavailable` separately: Busy keeps the `BornCompress is busy` InfoBar in the update banner; Unavailable shows `Couldn't install the update` / `Couldn't access the app data folder. Reinstall BornCompress.` there, keeps the pending update for retry and never installs without the exclusive lock. When the over-5-minute confirmation (`ConfirmClosed`) meets a busy lock or active install, the confirmation is discarded so the dialog closes and the busy InfoBar is visible; the selected input stays and `Compress to ~19MB` retries without choosing the video again. `begin_job` sets the busy InfoBar instead of returning silently if `may_start_job` blocks it.
+- **Why**: The old `let Ok(lock) = ActivityLock::try_exclusive() else` treated an unopenable lock file as another window working, and re-inserting `pending` kept the `ContentDialog` covering the busy error; the early return in `begin_job` gave no feedback if reached.
+- **Impact**: `native/crates/gui/src/main.rs`, `DESIGN.md`, `docs/features/entry-modes.md`, `docs/architecture/structure.md`, `docs/reference/ui-strings.md`, `docs/reference/constants.md`, GUI store unit test for the Busy/Unavailable mapping. Lock deletion/permission failure at runtime still needs manual verification.
+
 ## 2026-12-30: Store update notice survives multiple windows and appears on Trim (1.6.1)
 
 - **Decision**: Show the closable `Updated to X.Y.Z` InfoBar on Trim too (above the video/command row like the update banner, with the video giving up the height) so a context-menu launch shows it, and keep it after the startup path is prefilled. Make `take_store_update_version(current)` consume only a record whose version differs from the running one, atomically under a `settings.lock` file lock and keeping other settings; a same-version record is never consumed and is cleared as stale only while holding the exclusive `activity.lock` (and only if still equal to the running version), so another window installing an update keeps its record. Failed/cancelled installs call `clear_store_update_version(version)`, which removes only that version's record, before releasing the exclusive install lock; a successful install keeps that lock until the window closes. All `settings.json` reads/writes serialize through `settings.lock`.

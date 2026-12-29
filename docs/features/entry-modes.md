@@ -141,9 +141,12 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
   lock (`File::try_lock_shared`) and a Store install takes an exclusive lock (`File::try_lock`).
   Closing the handle releases the lock, including after a crash, so two windows can compress at
   the same time while an install excludes compression (and another install). If the lock file
-  cannot be opened, encoding continues without a lock and the Store install is refused.
-  `Install update` checks `may_start_update` (not `Screen::Working`), runs the pure
-  `store_flow(InstallRequested)` transition, takes the exclusive lock, records the running version
+  cannot be opened, encoding continues without a lock; `Install update` is refused with
+  `Couldn't install the update` / `Couldn't access the app data folder. Reinstall BornCompress.`
+  shown in the update banner (also on Trim), the update stays available for retry and no install
+  runs without the exclusive lock. `Install update` checks `may_start_update` (not
+  `Screen::Working`), runs the pure `store_flow(InstallRequested)` transition, takes the
+  exclusive lock, records the running version
   in `%APPDATA%\BornCompress\settings.json` (`store_update_version`), then associates the window
   through `IInitializeWithWindow`, registers `RegisterApplicationRestart("--updated",
   RESTART_NO_CRASH | RESTART_NO_HANG)` immediately before
@@ -160,8 +163,11 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
   active) and reacquires it in `ConfirmClosed` after the over-5-minute dialog is accepted. If the
   shared lock is busy, the user gets the busy InfoBar; if the lock file cannot be opened, encoding
   continues. The shared lock is released when encoding ends, cancels or fails, and when the
-  over-5-minute dialog replaces `Screen::Working`. When `ConfirmClosed` meets a busy lock, the
-  pending job is kept and the close guard is rearmed so the user can retry; no job is lost.
+  over-5-minute dialog replaces `Screen::Working`. When `ConfirmClosed` meets a busy lock (or the
+  local install is active), the pending confirmation is discarded and the dialog closes so the
+  busy InfoBar is visible; the selected video stays and clicking `Compress to ~19MB` retries
+  without choosing it again. `begin_job` also shows the busy InfoBar instead of returning
+  silently when `may_start_job` blocks it.
 - A second instance trying to encode while another installs, or trying to install while another
   encodes, gets the busy message `BornCompress is busy` / `Try again when the other window
   finishes.`. For `Install update` it appears in the update banner and the pending update is kept

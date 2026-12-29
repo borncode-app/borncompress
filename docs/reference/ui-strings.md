@@ -93,7 +93,8 @@
 | `Wi-Fi is required to install this update.` | Store `Details` when the update state is `ErrorWiFiRequired` |
 | `The Microsoft Store couldn't install the update.` | Store `Details` for `OtherError` or an unknown state when no HRESULT is known |
 | `The Microsoft Store couldn't install the update. HRESULT 0x{code}.` | Store `Details` for a generic Store/request error with an HRESULT |
-| `BornCompress is busy` / `Try again when the other window finishes.` | Error InfoBar title/message when another window holds the conflicting shared/exclusive `activity.lock` file lock; for `Install update` it appears in the update banner (also on Trim) and the pending update is kept for retry |
+| `BornCompress is busy` / `Try again when the other window finishes.` | Error InfoBar title/message when another window holds the conflicting shared/exclusive `activity.lock` file lock; for `Install update` it appears in the update banner (also on Trim) and the pending update is kept for retry; when the over-5-minute confirmation meets a busy lock the dialog closes so this InfoBar is visible, the selected video stays and `Compress to ~19MB` retries |
+| `Couldn't access the app data folder. Reinstall BornCompress.` | Store build error InfoBar message under `Couldn't install the update` inside the update banner (also on Trim) when `activity.lock` cannot be opened; the update stays available for retry and is not installed without the lock |
 
 ## Errors (`InfoBar` title / message; raw details under `Details`)
 

@@ -196,11 +196,14 @@ UI text never uses Comfortaa.
   install takes an exclusive lock (`File::try_lock`); closing the handle releases the lock, including
   after a crash, so two windows can compress at the same time while an install excludes compression
   (and another install). If the lock file cannot be opened, encoding continues without a lock and the
-  Store install is refused. A second instance trying to encode while another installs, or trying to
-  install while another encodes, gets `BornCompress is busy` / `Try again when the other window
-  finishes.`; for `Install update` it appears in the update banner and the pending update is kept so
-  the user can retry; on the Trim screen, where there is no separate error area, the same busy InfoBar
-  appears inside the update banner.
+  Store install is refused with `Couldn't install the update` / `Couldn't access the app data folder.
+  Reinstall BornCompress.` inside the update banner, keeping the update available for retry. A second
+  instance trying to encode while another installs, or trying to install while another encodes, gets
+  `BornCompress is busy` / `Try again when the other window finishes.`; for `Install update` it
+  appears in the update banner and the pending update is kept so the user can retry; on the Trim
+  screen, where there is no separate error area, the same busy InfoBar appears inside the update
+  banner. When the over-5-minute confirmation meets a busy lock, the dialog closes so the busy InfoBar
+  is visible; the selected video stays and `Compress to ~19MB` retries without choosing it again.
 - **After an update**: the app reopens with a closable success InfoBar `Updated to X.Y.Z` (MSI installer, or
   the Store build on any launch when a recorded pre-update version exists and differs from the running
   version, then clears the record once; the notice also appears on Trim above the command row, where the
