@@ -1,6 +1,6 @@
 # BornCompress — Design System
 
-This document records the UI design of **BornCompress** (v1.5.15), a native WinUI 3 app for Windows 10 and 11.
+This document records the UI design of **BornCompress** (v1.6.0), a native WinUI 3 app for Windows 10 and 11.
 The brand kit in `assets/brand/` supplies the logo, icons and banner; this file covers how the brand
 is applied inside the app and installer.
 
@@ -145,10 +145,10 @@ UI text never uses Comfortaa.
 ## 4. Layout and States
 
 - **Window**: `460 × 412` for the main states, `800 × 640` for Trim (minimum `520 × 420`); height grows for an
-  error InfoBar (+96, or +148 with `Details`), an update banner (+88 / +108 while downloading), the updated InfoBar (+66) and an applied trim (+20);
-  resizable, minimum `436 × 300`.
+  error InfoBar (+96, or +148 with `Details`), an update banner (+88 / +108 while downloading or installing; in the Store build the Working screen also grows for the banner), the updated InfoBar (+66) and an applied trim (+20);
+  resizable, minimum `436 × 300`. The MSI/GitHub build layout is unchanged.
 - **Title bar**: BornCompress icon and name in every state.
-- **Version**: `v1.5.15` at the bottom left, 12 px, 60% opacity, in every state except Trim.
+- **Version**: `v1.6.0` at the bottom left, 12 px, 60% opacity, in every state except Trim.
 - **Feedback**: rounded text button (12 px, 72% opacity) next to the version. Opens `borncode.app/feedback` in the browser.
 - **GitHub link**: rounded button at the bottom right, on the same row: GitHub mark, repository name (12 px,
   72% opacity), amber star (`#F5A60B`) and semibold count. The count comes from GitHub and is hidden until known.
@@ -169,7 +169,7 @@ UI text never uses Comfortaa.
   Space anywhere on the screen plays and pauses, so buttons here are pressed with Enter. Playback
   stops at the end handle and returns to the start handle. A `ProgressRing` covers the video while
   it opens. Videos Windows can't play show FFmpeg still frames with Play, Mute and volume disabled.
-- **Working**: `Compressing` (20 px semibold), output file name, percent (32 px semibold),
+- **Working**: Store build only: an available Store update banner (if any) sits above the heading with `Install update` disabled. Then `Compressing` (20 px semibold), output file name, percent (32 px semibold),
   `ProgressBar` (indeterminate until the first timestamp), right-aligned `Cancel` / `Cancelling…`.
 - **Done**: output file name, size (34 px semibold), `Copy` (Accent, reads `Copied` for 2 s) + `Open video` + `Show in folder`,
   and `Compress another` (Subtle).
@@ -179,15 +179,23 @@ UI text never uses Comfortaa.
 - **Error**: InfoBar at the top of the current state; raw stderr in a collapsed `Details`
   Expander (selectable). Closing the InfoBar dismisses it.
 - **Update banner** (launch check only, shown in idle, done and Trim, where it sits above the command row and
-  the video shrinks instead of the window growing): MSI/GitHub build shows `Version X.Y.Z is available`;
-  Store build shows `Update available` (the Store API does not expose a target version). Both use
-  `Install update` + `Later`; while downloading `Downloading update… NN%` + progress bar; failures
-  show an InfoBar `Couldn't install the update` with `Details` (`Check your connection, or download the
-  installer from GitHub.` for MSI, `Check your connection, or update from the Microsoft Store.` for Store).
-  The Store banner is hidden and Install is blocked during compression/trim export.
-- **After an update**: the app reopens with a closable success InfoBar `Updated to X.Y.Z` (MSI installer or
-  Windows restarting the Store app with `--updated`), or the error InfoBar `Couldn't install the update`.
-  Choosing a video clears either one.
+  the video shrinks instead of the window growing; in the Store build it also appears on Working with
+  `Install update` disabled while compression/trim export runs): MSI/GitHub build shows `Version X.Y.Z is
+  available`; Store build shows `Update available` (the Store API does not expose a target version). Both
+  use `Install update` + `Later`; while downloading `Downloading update… NN%` + progress bar. The Store
+  progress banner switches to `Installing update… NN%` from `Deploying` or progress ≥ 0.8 and shows a
+  `Cancel` / `Cancelling…` button that calls `operation.Cancel()`; Store installs have no fixed timeout
+  during Windows consent dialogs. Failures show an InfoBar `Couldn't install the update` with
+  type-specific Store messages (`Charge the battery and try again.`, `Use Wi-Fi for this update.`,
+  `Connect to Wi-Fi to install this update.`, or `Check your connection, or update from the Microsoft
+  Store.` for other errors) and `Details` (state reason, plus `HRESULT 0x…` for other errors);
+  MSI uses `Check your connection, or download the installer from GitHub.`. Store compression is disabled
+  while an update install is active, and a cross-instance mutex shows `BornCompress is busy` when another
+  window is encoding or installing.
+- **After an update**: the app reopens with a closable success InfoBar `Updated to X.Y.Z` (MSI installer, or
+  Windows restarting the Store app with `--updated` when a recorded pre-update version exists and differs
+  from the running version), or the error InfoBar `Couldn't install the update`. Choosing a video clears
+  either one.
 
 ---
 

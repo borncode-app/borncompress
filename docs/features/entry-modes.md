@@ -17,7 +17,7 @@ opens: GitHub for the MSI build, Microsoft Store for the Store build.
 - `BornCompress.exe <path>` - GUI pre-filled on the Trim screen (used by Explorer)
 - `BornCompress-cli.exe <path> [--yes] [--help] [--version]`
 - Env: `BORNCOMPRESS_ENCODER=nvenc|x264` (legacy `BORNCODE_*` still accepted);
-  `BORNCOMPRESS_STORE_UPDATE_SIMULATE=1` (debug Store build only, for UI screenshots)
+  `BORNCOMPRESS_STORE_UPDATE_SIMULATE=1|available|simulate|error|installing` (debug Store build only, for UI screenshots)
 - Closing the window or pressing `Cancel` stops FFmpeg and deletes the partial output
 
 ## When to Read This
@@ -37,8 +37,8 @@ opens: GitHub for the MSI build, Microsoft Store for the Store build.
 
 **Flow:**
 1. `CompressApp::create` finds `ffmpeg.exe` (`find_ffmpeg`); if absent, shows `FFmpeg is missing`.
-2. A background thread checks for an update once: GitHub Releases in the MSI build, Microsoft Store
-   in the Store build (see Auto-update).
+2. An update check runs once: GitHub Releases on a worker in the MSI build; Microsoft Store in the
+   Store build, prepared on the UI thread with a worker only waiting for the timeout (see Auto-update).
 3. If a path argument was passed: prefill input, default output, and open the Trim screen.
 4. Empty state: `Choose video` (native Open dialog with the video filter) or drop a file anywhere in the window.
 5. Selecting a file fills `Video`, `Save to` (`{stem}_compressed_19mb.mp4` next to the source, or in the folder last picked through Save to), `Trim` (`Full video` by default), and `Compress to ~19MB`. Picking another file clears the trim but keeps the remembered output folder.
@@ -56,7 +56,7 @@ opens: GitHub for the MSI build, Microsoft Store for the Store build.
 
 **Triggered by:** `BornCompress-cli.exe <path> [--yes]`.
 
-1. `--help` prints usage (exit 1 without a path); `--version` prints `BornCompress 1.5.15`.
+1. `--help` prints usage (exit 1 without a path); `--version` prints `BornCompress 1.6.0`.
 2. Find FFmpeg; missing → `FFmpeg not found`, exit 1.
 3. Default output `{stem}_compressed_19mb.mp4` next to the input.
 4. Full-length file ≤ 19 MB and copy/remux succeeds → `OK (copied, no re-encode): …`, exit 0.
@@ -96,7 +96,7 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
 ### MSI / GitHub build
 
 - Request: `GET https://github.com/borncode-app/borncompress/releases/latest/download/latest.json`
-  with `User-Agent: BornCompress/1.5.15`. This is a plain download, so it doesn't use the API limit.
+  with `User-Agent: BornCompress/1.6.0`. This is a plain download, so it doesn't use the API limit.
 - If `latest.json` can't be read: `GET https://api.github.com/repos/borncode-app/borncompress/releases/latest`,
   then its `latest.json` or `.msi` asset.
 - If the manifest `version` is newer than `CARGO_PKG_VERSION`: banner `Version X.Y.Z is available`
@@ -121,37 +121,65 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
 
 ### Microsoft Store build
 
-- Launch check: `create` asks the UI thread for the window handle, then a worker thread initializes
-  COM, calls `StoreContext.GetDefault()` and
-  `GetAppAndOptionalStorePackageUpdatesAsync()` with a 10-second timeout. All failures, including
-  offline, missing Store install or package identity, API errors and timeout, are silent. The UI
-  never blocks. The Store rate-limits this API (one check per 30 minutes, ten per 24 hours); the
-  launch-only call fits.
+- Launch check: `create` asks the UI thread for the window handle and prepares everything on the
+  UI thread inside `context.run_window`: `StoreContext.GetDefault()`,
+  `IInitializeWithWindow.Initialize(HWND)`, `GetAppAndOptionalStorePackageUpdatesAsync()` and the
+  completion handler that signals a channel. A worker only waits for the 10-second timeout; the UI
+  thread reads `Status`/`GetResults` on success or cancels the operation on timeout, and all
+  context/operation objects are created and dropped on the UI thread. All failures, including
+  offline, missing Store install or package identity, API errors and timeout, are silent in release
+  builds (failure reasons are debug-logged in debug builds). The UI never blocks. Microsoft limits
+  fresh checks to one per 30 minutes and ten per 24 hours; beyond that the API returns the last
+  known status. The once-per-launch call still uses that API.
 - When the Store returns updates, the banner shows `Update available` with `Install update` and
   `Later` on the same screens as the GitHub banner. No version number is shown because the Store
-  update API does not expose the target version. The banner is hidden while compressing and trim
-  export (`Screen::Working`); `InstallUpdate` also checks `may_start_update` before starting.
-- `Install update` runs on the UI thread: it associates the window through
-  `IInitializeWithWindow`, calls `RegisterApplicationRestart("--updated", RESTART_NO_CRASH |
-  RESTART_NO_HANG)`, and calls `RequestDownloadAndInstallStorePackageUpdatesAsync` with the pending
-  updates. Windows shows the download and install permission dialogs. Progress from
-  `StorePackageUpdateStatus.PackageDownloadProgress` (0.0–0.8 download, 0.8–1.0 install) is
-  clamped, rounded and shown in the existing `Downloading update… NN%` progress UI.
-- Outcomes: `Completed` closes the window; if Windows closes the app to install an update that needs
-  a restart, it reopens the updated app with `--updated` (shows `Updated to X.Y.Z`). `Canceled`
-  (including declining either Windows consent dialog) returns to the `Update available` banner and
-  keeps the pending updates for a retry. Low battery,
-  Wi-Fi recommended/required, other errors and unexpected states clear the pending update and show
-  the InfoBar `Couldn't install the update` with `Check your connection, or update from the
-  Microsoft Store.` and the state-specific reason under `Details`.
+  update API does not expose the target version. The banner is also shown on `Screen::Working`
+  (with `Install update` disabled via `may_start_update`) so a Store update notice found around
+  compression stays visible; the MSI/GitHub build is unchanged.
+- Compression and Store update install exclude each other across all instances. `Install update`
+  checks `may_start_update` (not `Screen::Working`), takes the crash-safe named kernel mutex
+  `Local\BornCompress.EncodeOrUpdate` on the UI thread, records the running version in
+  `%APPDATA%\BornCompress\settings.json` (`store_update_version`), then associates the window
+  through `IInitializeWithWindow`, registers `RegisterApplicationRestart("--updated",
+  RESTART_NO_CRASH | RESTART_NO_HANG)` immediately before
+  `RequestDownloadAndInstallStorePackageUpdatesAsync`, and calls it with the pending updates.
+  Windows shows the download and install permission dialogs. The operation stays accessible on the
+  UI side for the progress `Cancel` button (calling `operation.Cancel()`), with no fixed timeout
+  while Windows consent dialogs are open. Progress from
+  `StorePackageUpdateStatus.PackageDownloadProgress` is clamped and rounded: `Downloading update…
+  NN%` until `Deploying` or progress ≥ 0.8, then `Installing update… NN%`; both phases show a
+  `Cancel` button (`Cancelling…` once pressed).
+- The encoding path takes the same mutex while `Screen::Working` (and reacquires it in
+  `ConfirmClosed` after the over-5-minute dialog is accepted): `Message::Compress` and `ConfirmClosed`
+  check `may_start_job`, the `Compress to ~19MB` button is disabled while a Store install is active,
+  and `ConfirmClosed` still disarms the close guard and clears the pending confirmation when blocked.
+  A second instance trying to encode while the first is installing (or installing while the first
+  encodes) gets the busy InfoBar `BornCompress is busy` / `Try again when the other window finishes.`.
+  The lock is released when encoding ends/cancels/fails, when the over-5-minute dialog replaces
+  `Screen::Working`, and when the Store install ends.
+- Outcomes: `Completed` closes the window only when not `Screen::Working` (an update finishing
+  during compression lets the encode finish; the window stays open); if Windows closes the app to
+  install an update that needs a restart, it reopens the updated app with `--updated`. The Store
+  build shows `Updated to X.Y.Z` on `--updated` only when a recorded pre-update version exists and
+  differs from `APP_VERSION`; the MSI/GitHub build is unchanged. `Canceled` (including declining
+  either Windows consent dialog or pressing the progress `Cancel` button) unregisters restart and
+  clears the recorded version, returns to the `Update available` banner and keeps the pending
+  updates for a retry. Failures unregister restart and clear the recorded version, clear the
+  pending update, and show `Couldn't install the update` with type-specific copy: `LowBattery` →
+  `Charge the battery and try again.` (`Battery level is too low.`), `WiFiRecommended` → `Use Wi-Fi
+  for this update.` (`Wi-Fi is recommended for this update.`), `WiFiRequired` → `Connect to Wi-Fi
+  to install this update.` (`Wi-Fi is required to install this update.`), and `Other`/unknown →
+  `Check your connection, or update from the Microsoft Store.` with `Details` `The Microsoft Store
+  couldn't install the update. HRESULT 0x…` when an HRESULT is known.
 - Restart registration follows Microsoft's documented behavior: the app is restarted
   automatically when an update requires it, but the system only restarts an app that has been
-  running for at least 60 seconds.
-- Debug builds with `--features store` support
-  `BORNCOMPRESS_STORE_UPDATE_SIMULATE=1` (`available`/`simulate` also work; legacy
-  `BORNCODE_STORE_UPDATE_SIMULATE`) to show `Update available` without the Store API. Clicking
-  `Install update` plays short fake progress and returns to the banner. The variable is compiled
-  out of release builds.
+  running for at least 60 seconds. The MSI build never sets these Store flags.
+- Debug builds with `--features store` support `BORNCOMPRESS_STORE_UPDATE_SIMULATE`: `1`,
+  `available` or `simulate` shows `Update available` and plays short fake progress (ending
+  `Canceled`); `error` plays fake progress and ends with a simulated `Other` failure including an
+  HRESULT; `installing` holds the `Installing update… NN%` state until `Cancel` is pressed. The
+  legacy `BORNCODE_STORE_UPDATE_SIMULATE` is accepted. The variable and simulation code are
+  compiled out of release builds.
 - The notice first ships in 1.6.0, so it cannot announce 1.6.0 itself: it first helps when the
   Store release after 1.6.0 is available, prompting users on 1.6.0 to update.
 
@@ -194,7 +222,8 @@ both.
 Store build: the banner appears only when Microsoft Store reports an update for the installed
 package (after publishing there can be a delay before it is recognized). Any Store/API/package
 identity failure, or being offline, is silently ignored. For UI testing without a Store update,
-run a debug build with `--features store` and `BORNCOMPRESS_STORE_UPDATE_SIMULATE=1`.
+run a debug build with `--features store` and `BORNCOMPRESS_STORE_UPDATE_SIMULATE=1` (or `error` /
+`installing` for those states).
 
 ### Context menu not appearing
 

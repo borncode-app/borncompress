@@ -8,7 +8,7 @@
 ## Context Snapshot
 
 - All user-facing strings are English (see `.claude/rules/ui-language.md`)
-- Brand name: **BornCompress**; window title: **BornCompress**; version 1.5.15
+- Brand name: **BornCompress**; window title: **BornCompress**; version 1.6.0
 - Output files use `{name}_compressed_19mb.mp4`, then `_2`, `_3` in the GUI when it exists
 - Copy is deliberately minimal: no helper paragraphs, no status prefixes, no success dialogs,
   no explanation of internal copy/remux behavior
@@ -18,7 +18,7 @@
 | String | Where | Context |
 | --- | --- | --- |
 | `BornCompress` | `window_frame` | Window title |
-| `v{version}` | Bottom left, except Trim | e.g. `v1.5.15` |
+| `v{version}` | Bottom left, except Trim | e.g. `v1.6.0` |
 | `borncode-app/borncompress` + star count | Bottom right, except Trim | Opens the repository; count as `33` or `1.2k`, hidden until known. Automation name `{repo} on GitHub, {count} stars` |
 | `Feedback` | Next to the version, except Trim | Opens `https://borncode.app/feedback?app=borncompress&v={version}` |
 | `Couldn't open the feedback page` / `Go to borncode.app/feedback.` | Error InfoBar | The browser could not be opened |
@@ -72,22 +72,28 @@
 | String | Context |
 | --- | --- |
 | `Version {version} is available` | Newer GitHub Release found (MSI build only) |
-| `Update available` | Microsoft Store update found (Store build only; no version because the Store API does not expose a target version) |
-| `Install update` | Button; MSI build downloads MSI, verifies SHA-256, runs msiexec and closes; Store build requests download/install from Microsoft Store (Windows shows consent dialogs) and closes on completion |
+| `Update available` | Microsoft Store update found (Store build only; no version because the Store API does not expose a target version); also shown on Working with `Install update` disabled |
+| `Install update` | Button; MSI build downloads MSI, verifies SHA-256, runs msiexec and closes; Store build requests download/install from Microsoft Store (Windows shows consent dialogs), closes on completion when not Working, and is disabled while Working in the Store build |
 | `Later` | Subtle button; dismisses until next launch |
-| `Downloading update… {percent}%` | Download/install progress in both builds (`PackageDownloadProgress` 0–1 for Store) |
+| `Downloading update… {percent}%` | MSI download progress; Store download progress before `Deploying` or progress ≥ 0.8 (`PackageDownloadProgress` 0–1) |
+| `Installing update… {percent}%` | Store progress from `Deploying` or progress ≥ 0.8 through completion |
+| `Cancel` / `Cancelling…` | Store progress banner button; calls `operation.Cancel()`, disabled while cancelling |
 | `Couldn't install the update` | Error InfoBar title in both builds |
 | `Check your connection, or download the installer from GitHub.` | MSI build error InfoBar message |
-| `Check your connection, or update from the Microsoft Store.` | Store build error InfoBar message |
+| `Check your connection, or update from the Microsoft Store.` | Store build error InfoBar message for `OtherError` or unknown states |
+| `Charge the battery and try again.` | Store build error InfoBar message for `LowBattery` |
+| `Use Wi-Fi for this update.` | Store build error InfoBar message for `WiFiRecommended` |
+| `Connect to Wi-Fi to install this update.` | Store build error InfoBar message for `WiFiRequired` |
 | `Details` | Expander header for the raw error |
-| `Updated to {version}` | Success InfoBar after the MSI installer or Windows Store update restarts the app with `--updated` |
+| `Updated to {version}` | Success InfoBar after the MSI installer, or a Store app restarted with `--updated` when a recorded pre-update version exists and differs from `APP_VERSION` |
 | `Try again, or download the installer from GitHub.` | MSI build error InfoBar after setup failed or permission was refused |
 | `Windows Installer error {code}` | `Details` of that MSI failure |
 | `Battery level is too low.` | Store `Details` when the update state is `ErrorLowBattery` |
 | `Wi-Fi is recommended for this update.` | Store `Details` when the update state is `ErrorWiFiRecommended` |
-| `Connect to Wi-Fi to install this update.` | Store `Details` when the update state is `ErrorWiFiRequired` |
-| `The Microsoft Store couldn't install the update.` | Store `Details` for `OtherError` or an unknown state |
-| `Couldn't start the update.` | Store `Details` when the UI-thread request could not be queued |
+| `Wi-Fi is required to install this update.` | Store `Details` when the update state is `ErrorWiFiRequired` |
+| `The Microsoft Store couldn't install the update.` | Store `Details` for `OtherError` or an unknown state when no HRESULT is known |
+| `The Microsoft Store couldn't install the update. HRESULT 0x{code}.` | Store `Details` for a generic Store/request error with an HRESULT |
+| `BornCompress is busy` / `Try again when the other window finishes.` | Error InfoBar title/message when the cross-instance encode/update mutex is already held |
 
 ## Errors (`InfoBar` title / message; raw details under `Details`)
 
@@ -103,6 +109,7 @@
 | `Couldn't open the video` | `Use Show in folder instead.` |
 | `Couldn't copy the video` | `Use Show in folder instead.` |
 | `Couldn't open the folder` | `Open Explorer and find the file there.` |
+| `BornCompress is busy` | `Try again when the other window finishes.` |
 
 Other UI text: `Details` (Expander header), `Close` (InfoBar close).
 

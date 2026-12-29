@@ -11,18 +11,22 @@ and behaves based on the input file's content. `cargo test --workspace` covers b
 command construction, duration/progress parsing (43 recorded cases), the FFmpeg runner (progress,
 cancel, failure cleanup), copy/remux, frame extraction, update manifest/version parsing, WinHTTP
 release-check and MSI download (against a local TCP server), pure Store update state/progress/
-finish/`may_start_update` mapping, the ~19MB target/copy threshold, and CLI argument parsing.
+finish/failure/flow/`may_start_update`/`may_start_job` helpers and the recorded Store update
+version setting, the ~19MB target/copy threshold, and CLI argument parsing.
 The Store update API itself requires a packaged Store install and a real available update, so it
 is verified manually (see Manual Checks), not in unit tests.
 
 ## Context Snapshot
 
-- **56 tests**: 33 core unit + 12 core integration + 8 GUI unit + 3 CLI argument tests
+- **57 tests**: 34 core unit + 12 core integration + 8 GUI unit + 3 CLI argument tests
 - Core unit tests: `native/crates/core/src/lib.rs`, `native/crates/core/src/update.rs`
 - Core integration tests: `native/crates/core/tests/runner.rs` with `tests/bin/fake_ffmpeg.rs`
 - Update tests spin up a `TcpListener` on `127.0.0.1` and exercise WinHTTP check/download/SHA-256;
-  Store mapping tests cover every `StorePackageUpdateState` including unknown raw values, progress
-  clamping/rounding, failure details and the `may_start_update` guard
+  Store tests cover every `StorePackageUpdateState` including unknown raw values, progress
+  clamping/rounding and the `Deploying`/≥0.8 installing phase switch, failure copy and HRESULT
+  details, the pure `store_flow` transitions (install while compressing, cancel then retry, late
+  progress after completion, completion while working), `may_start_update`/`may_start_job`, and the
+  settings `store_update_version` record/compare/clear API
 - GUI, MSI, the Store API flow and the shell extension are verified manually (screenshots, UI
   Automation, msiexec, a packaged Store update)
 
@@ -51,9 +55,9 @@ cargo clippy --workspace --all-targets --features store --manifest-path native\C
 
 ```text
 native/crates/core/src/lib.rs            # unit tests: bitrate, commands, trim, duration/progress, copy, cleanup
-native/crates/core/src/update.rs         # version/manifest parsing, local WinHTTP check + download, Store state/finish/progress/guard tests
-native/crates/gui/src/main.rs            # startup args, explorer args; store feature gates Store update messages
-native/crates/gui/src/store_update.rs    # Store-only check/request/progress/restart; debug simulation
+native/crates/core/src/update.rs         # version/manifest parsing, local WinHTTP check + download, Store state/finish/progress/failure/flow/guard tests
+native/crates/gui/src/main.rs            # startup args, explorer args; store feature gates Store update messages/flow
+native/crates/gui/src/store_update.rs    # Store-only UI-thread check/request/cancel, mutex ActivityLock, restart registration; debug simulation
 native/crates/core/tests/cases.jsonl     # 43 recorded parse_ffmpeg_time cases
 native/crates/core/tests/runner.rs       # integration tests with fake-ffmpeg
 native/crates/core/tests/bin/fake_ffmpeg.rs
@@ -78,7 +82,7 @@ Behaviour comes from the input file content (parallel-safe, no env vars):
 | Area | Tests |
 |------|-------|
 | Bitrate formula / ranges / formatting | `bitrate_matches_python_examples`, `bitrate_ranges_by_duration`, `formats_durations` |
-| Target / output name / settings | `existing_outputs_get_the_next_free_number`, `target_and_output_name` (17.5 target, 19 MB output and copy limit, `_compressed_19mb.mp4`), `settings_remember_output_dir_and_fallback` (saved folder, missing folder fallback, bad JSON), `settings_keep_volume_and_output_dir_together`, `saving_beside_the_video_keeps_the_remembered_folder`, `trim_volume_levels_and_mute` |
+| Target / output name / settings | `existing_outputs_get_the_next_free_number`, `target_and_output_name` (17.5 target, 19 MB output and copy limit, `_compressed_19mb.mp4`), `settings_remember_output_dir_and_fallback` (saved folder, missing folder fallback, bad JSON), `settings_keep_volume_and_output_dir_together`, `saving_beside_the_video_keeps_the_remembered_folder`, `settings_remember_pending_store_update_version`, `trim_volume_levels_and_mute` |
 | GUI helpers | `explorer_select_argument_quotes_only_the_path` (`Show in folder` raw argument for spaced and Thai paths), `drop_files_holds_one_wide_path` (clipboard file list) |
 | Progress parser (43 cases) | `parses_progress_times`, `string_cases_match_the_python_recording` |
 | Duration parsing / ffmpeg-only probe | `parses_ffmpeg_duration_lines`, `video_duration_reads_ffmpeg_output` |
@@ -90,7 +94,7 @@ Behaviour comes from the input file content (parallel-safe, no env vars):
 | Frame extraction | `extract_frame_writes_preview_and_reports_failures` |
 | Trim geometry / video fit | `timeline_round_trips_and_clamps`, `timeline_survives_missing_size_and_duration`, `snap_matches_displayed_tenths_and_keeps_exact_end`, `fit_letterboxes_and_pillarboxes` |
 | Update (GitHub) | `parses_and_compares_versions`, `parses_manifest_and_rejects_incomplete`, `update_check_reads_release_and_manifest`, `download_verifies_checksum_and_reports_progress`, `restart_codes_count_as_installed` |
-| Update (Store pure logic) | `store_update_states_map_all_values_and_unknowns`, `store_update_progress_is_clamped_and_rounded`, `store_update_finish_handles_every_state`, `updates_cannot_start_while_working` |
+| Update (Store pure logic) | `store_update_maps_every_state_progress_and_failure`, `store_update_failure_copy_matches_each_cause`, `store_update_progress_switches_to_installing_at_deploying_or_eighty_percent`, `store_update_flow_covers_compress_cancel_retry_late_progress_and_working_completion` |
 | CLI args / names | `parses_positional_and_flags`, `help_and_version_flags`, `default_output_names` (`_compressed_19mb.mp4`) |
 
 ## Manual Checks
@@ -127,27 +131,42 @@ Run `dist\BornCompress.exe` after `.\native\package.ps1`:
       closes; a bad checksum shows the update error InfoBar.
 - [ ] Update (Store UI, debug build): build/run `cargo run --manifest-path native\Cargo.toml -p borncompress-gui --features store`
       with `BORNCOMPRESS_STORE_UPDATE_SIMULATE=1`; the banner shows `Update available` with no version and
-      `Install update` / `Later`; `Install update` shows `Downloading update… NN%` + progress bar and returns
-      to the banner; `Later` hides it until restart; the banner is not shown and Install cannot start during
-      compression/trim export (`Screen::Working`). The release Store exe must not contain the simulate env var.
+      `Install update` / `Later`; `Install update` shows `Downloading update. NN%` then
+      `Installing update. NN%` (from `Deploying` or progress ≥ 0.8) with `Cancel`/`Cancelling...`, and
+      Cancel returns to the banner; `Later` hides it until restart; on `Screen::Working` the banner stays
+      visible with `Install update` disabled and a simulated install cannot start while compressing;
+      `BORNCOMPRESS_STORE_UPDATE_SIMULATE=error` shows `Couldn't install the update` with `Details`
+      including `HRESULT 0x80070005`; `installing` holds `Installing update. NN%` until Cancel. The release
+      Store exe must not contain the simulate env vars or forbidden updater strings.
+- [ ] Store package-identity probe (read-only, never call the install request): run a throwaway probe under
+      the installed package identity with `Invoke-CommandInDesktopPackage -AppId CompressVideo
+      -PreventBreakaway` (without `-PreventBreakaway` the child has no package identity and
+      `GetResults` fails with `0x803F6101`); on the installed 1.5.15 package, `GetAppAndOptionalStorePackageUpdatesAsync`
+      completed with `ErrorCode` `0x00000000` and `GetResults` `S_OK`, `update_count=0` on both an STA UI
+      thread and an MTA worker thread. Back up and restore `%APPDATA%\BornCompress\settings.json` and close
+      only processes the probe started.
 - [ ] Store real update (manual, requires signed Store package in a private audience/flight and a newer
       Store version): install the signed package, confirm no banner when offline/no update and no crash;
       with the newer version available, launch shows `Update available`; `Install update` shows Windows
-      download/install consent; declining returns to the banner; completing closes the app and Windows
-      reopens the updated package with `Updated to X.Y.Z` when an update restart is required (Microsoft
-      restarts an app registered for restart only if it ran at least 60 seconds; if Windows does not
-      restart, the next launch is the updated version); low-battery/Wi-Fi/other failures show
-      `Couldn't install the update` / `Check your connection, or update from the Microsoft Store.` with
-      `Details`. Also verify the Store check is silent with no package identity (unpackaged debug build
-      without the simulate env var) and that the Store package still lists only the `runFullTrust`
-      capability.
+      download/install consent, `Downloading update. NN%` then `Installing update. NN%`, and `Cancel`
+      calls `operation.Cancel()` with no timeout while consent dialogs are open; declining or cancelling
+      returns to the banner; completing closes the app unless compressing, and Windows reopens the updated
+      package with `Updated to X.Y.Z` only when the recorded pre-update version exists and differs
+      (Microsoft restarts an app registered for restart only if it ran at least 60 seconds; if Windows
+      does not restart, the next launch is the updated version); low-battery/Wi-Fi/other failures show
+      type-specific copy with `Details` and an `HRESULT` for other errors; a second instance trying to
+      compress during install (or install during compression) gets `BornCompress is busy`. Also verify
+      the Store check is silent with no package identity (unpackaged debug build without the simulate
+      env var) and that the Store package still lists only the `runFullTrust` capability.
 - [ ] Store release builds: verify the Store exe has no GitHub update URLs (`latest.json`,
-      `api.github.com/repos/.../releases`) or `msiexec`/`BornCompress-update` strings, and the MSI exe has
-      no Store API/`RegisterApplicationRestart`/debug-simulate strings; see `docs\build\build-and-release.md`.
+      `api.github.com/repos/.../releases`), `msiexec`, updater helper names, `--update-failed` or
+      simulation env vars (UTF-8 and UTF-16; `installer\test-store.ps1` scans the packaged exe), and the
+      MSI exe has no Store API/`RegisterApplicationRestart`/debug-simulate strings; see
+      `docs\build\build-and-release.md`.
 - [ ] MSI: run elevated (`msiexec /i installer\out\BornCompress-Setup.msi /passive` and accept UAC)
       installs 49 files to `C:\Program Files\BornCompress`, Public Desktop + All Users Start Menu
       shortcuts, uninstall entry, `HKLM\Software\BornCompress\InstallDir`, signer cert in
-      `LocalMachine\TrustedPeople`, sparse shell package `1.5.15.0` registered; Windows 11 main
+      `LocalMachine\TrustedPeople`, sparse shell package `1.6.0.0` registered; Windows 11 main
       right-click menu shows **Compress to ~19MB** and opens Trim. Uninstall removes folder,
       shortcuts, package, cert and registry keys.
 - [ ] Compress on FFmpeg 9.1 succeeds; 10-bit/HDR source encodes to 8-bit H.264.
@@ -169,13 +188,17 @@ Run `dist\BornCompress.exe` after `.\native\package.ps1`:
 ## CI
 
 `.github/workflows/release.yml` runs on every `v*` tag. A small `version` job checks the four
-Microsoft Store secrets are present (without printing values) and checks the tag against
-`native/Cargo.toml` first; `lean_ffmpeg` and `build` need it. The `lean_ffmpeg` job calls the
-reusable `.github/workflows/lean-ffmpeg.yml` to build the lean GPL v2+ `ffmpeg.exe` and
+Microsoft Store secrets are present (without printing values), checks the tag against
+`native/Cargo.toml` and requires `release-notes/<version>.md` to exist and be non-empty;
+`lean_ffmpeg` and `build` need it. The `lean_ffmpeg` job calls the reusable
+`.github/workflows/lean-ffmpeg.yml` to build the lean GPL v2+ `ffmpeg.exe` and
 corresponding-source bundle; the `build` job verifies both SHA-256 outputs and the source bundle,
-runs `cargo test --workspace --manifest-path native\Cargo.toml`, stages the app, builds the MSI and
-the Store MSIX (`installer\build-store.ps1` + `test-store.ps1`), generates `latest.json`, attests the
-MSI and uploads the build artifacts. `store_submit` installs the pinned Microsoft Store CLI action,
+runs `cargo test --workspace --manifest-path native\Cargo.toml` and
+`cargo test --workspace --features store --manifest-path native\Cargo.toml`, stages the app, builds
+the MSI and the Store MSIX (`installer\build-store.ps1` + `test-store.ps1`), generates `latest.json`,
+attests the MSI and uploads the build artifacts. `test-store.ps1` also extracts the packaged
+`BornCompress.exe` and fails if it contains forbidden GitHub updater, msiexec or simulation strings
+in UTF-8/ASCII or UTF-16LE. `store_submit` installs the pinned Microsoft Store CLI action,
 configures credentials, runs `scripts\publish-store.ps1` and submits before GitHub. The script reads
 the MSIX version and leaf file name, reports the pending submission's status and package entries
 (file name, `FileStatus`, version) via `msstore apps get` + `msstore submission get`, ignores
@@ -189,13 +212,14 @@ uncommitted or failed submissions never skip even if a package matches (a person
 uncommitted or `CommitFailed` draft by hand in Partner Center after checking it; automation never
 deletes). It lets `msstore publish` run only after those checks and is not a hard duplicate
 guarantee against concurrent Partner Center actions. `publish` re-verifies the source bundle and
-MSI/latest.json consistency, then runs draft-first `scripts\publish-release.ps1` (which refuses
-published tags and verifies all three assets before and after publishing). Store certification
-continues after the workflow succeeds. GitHub Actions run `52409009121` passed the lean build, smoke
+MSI/latest.json consistency, reads `release-notes/<version>.md` as the release notes, then runs
+draft-first `scripts\publish-release.ps1` (which refuses published tags and verifies all three
+assets before and after publishing). Store certification continues after the workflow succeeds. GitHub Actions run `52409009121` passed the lean build, smoke
 test, artifact handoff, clean-build notice check, workspace tests and MSI build; the release
-`version`/secret gate, `actions/attest`, the Store steps and publishing still need a real tag run,
-and no real Store submission from the workflow is claimed. Published `1.5.15` still contains the
-stock GPL v3 build; the lean release applies from the next release. For per-PR CI, add a workflow
+`version`/secret gate (including the release-notes check), `--features store` tests/build, the
+packaged-exe string scan, `actions/attest`, the Store steps and publishing still need a real tag
+run, and no real Store submission from the workflow is claimed. Published `1.5.15` still contains
+the stock GPL v3 build; 1.6.0 is the first release using the lean build. For per-PR CI, add a workflow
 running the same commands on `windows-latest` with `dtolnay/rust-toolchain` pinned to a commit; GUI/MSI
 smoke tests need a Windows desktop session and stay manual.
 

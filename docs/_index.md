@@ -11,6 +11,7 @@
 - [[README]] — user-facing introduction and installation guide
 - [[decisions]] — design decisions log
 - [[DESIGN]] — design system for the BornCompress WinUI 3 app
+- `release-notes/1.6.0.md` — GitHub release notes for the current version (read by `release.yml`)
 
 ---
 
@@ -46,7 +47,7 @@
 | Doc | Description |
 |-----|-------------|
 | `docs/build/build-and-release.md` [[docs/build/build-and-release]] | Cargo, `native\package.ps1`, WiX MSI, release workflow, MSIX, checklist |
-| `docs/testing/testing-strategy.md` [[docs/testing/testing-strategy]] | 30 cargo tests, fake FFmpeg, update tests, manual GUI/MSI checklist |
+| `docs/testing/testing-strategy.md` [[docs/testing/testing-strategy]] | 57 cargo tests, fake FFmpeg, update tests, manual GUI/MSI/Store checklist |
 
 ## Reference
 

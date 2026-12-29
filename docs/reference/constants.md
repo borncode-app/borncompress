@@ -16,11 +16,14 @@ size, quality, or prompts for both the GUI and the CLI.
 - Single output target: at most 19 MB, for Discord's 20 MB free upload limit
 - Env vars: `BORNCOMPRESS_ENCODER=nvenc|x264`, `BORNCOMPRESS_THEME=light|dark`,
   `BORNCOMPRESS_UPDATE_FEED=<latest.json url>` (QA override),
-  `BORNCOMPRESS_STORE_UPDATE_SIMULATE=1` (debug Store build only; `available`/`simulate` also
-  accepted; legacy `BORNCODE_STORE_UPDATE_SIMULATE`), legacy `BORNCODE_ENCODER` still accepted
-- Store update check timeout is 10 seconds (`CHECK_TIMEOUT` in `native/crates/gui/src/store_update.rs`)
+  `BORNCOMPRESS_STORE_UPDATE_SIMULATE=1|available|simulate|error|installing` (debug Store build
+  only; `error` plays fake progress then a simulated other failure with HRESULT, `installing` holds
+  the installing state until Cancel; legacy `BORNCODE_STORE_UPDATE_SIMULATE`), legacy
+  `BORNCODE_ENCODER` still accepted
+- Store update check timeout is 10 seconds (`CHECK_TIMEOUT` in `native/crates/gui/src/store_update.rs`); Store install has no fixed timeout while Windows consent dialogs are open
+- Cross-instance encode/update mutex name: `Local\BornCompress.EncodeOrUpdate` (crash-safe kernel mutex acquired on the UI thread)
 - CLI flags: `--yes`, `--help`, `--version`
-- GUI settings: `%APPDATA%\BornCompress\settings.json` remembers the last Save-to folder (`default_output_dir`), whether to save next to the video instead (`save_beside_video`) and the Trim preview volume (`trim_volume` 0-100, default 100; `trim_muted`); it also caches the repository star count for 6 hours (`github_stars`, `github_stars_checked`)
+- GUI settings: `%APPDATA%\BornCompress\settings.json` remembers the last Save-to folder (`default_output_dir`), whether to save next to the video instead (`save_beside_video`) and the Trim preview volume (`trim_volume` 0-100, default 100; `trim_muted`); it also caches the repository star count for 6 hours (`github_stars`, `github_stars_checked`) and, in the Store build only, records the pre-update version (`store_update_version`) before a Store update install
 
 ## When to Read This
 

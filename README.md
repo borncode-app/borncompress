@@ -20,6 +20,8 @@ A native app for Windows 10 and 11, built with Rust and WinUI 3.
 
 BornCompress is free on the Microsoft Store for Windows 10 and Windows 11. It installs and
 updates through the Store and adds **Compress to ~19MB** to the right-click menu for videos.
+The Store version checks the Store for updates when it opens and can install them from the app;
+the update notice in 1.6.0 first helps when the next Store version is available.
 
 Get it from the [Microsoft Store](https://apps.microsoft.com/detail/9PMWXT7BL0XF).
 
@@ -30,6 +32,12 @@ Works on Windows 10 and Windows 11. Windows 10 needs version 1.5.13 or newer.
 Download [`BornCompress-Setup.msi`](https://github.com/borncode-app/borncompress/releases/latest/download/BornCompress-Setup.msi)
 and open it. It installs to `C:\Program Files\BornCompress` (Windows asks for administrator permission
 once), includes FFmpeg, and adds the right-click command.
+
+The 1.6.0 installer is 24.82 MiB (26,030,080 bytes), down from 49.44 MiB (51,843,072 bytes) for
+1.5.15, because the bundled FFmpeg is now the lean GPL v2+ build (19.02 MiB instead of about
+105.5 MiB). The Microsoft Store package is 30.64 MiB (32,131,041 bytes). The installer and Store
+package include FFmpeg's GPL v2+ notices; the matching corresponding source is published with the
+release.
 
 | 1. Install | 2. Wait a moment | 3. Open |
 | :---: | :---: | :---: |
@@ -153,7 +161,7 @@ Trimming solves the first two.
 
 ### Updates
 
-The installer from GitHub checks GitHub for a new version, and at times borncode.app or GitHub for the star count, when it opens and only then. The Microsoft Store version updates through the Store and does not check GitHub when it opens. A new version also shows on the Trim screen. See the [privacy policy](https://borncode.app/borncompress-privacy).
+The installer from GitHub checks GitHub for a new version, and at times borncode.app or GitHub for the star count, when it opens and only then. The Microsoft Store version updates through the Store, can install a Store update from the app when one is available, and does not check GitHub when it opens. A new version also shows on the Trim screen. See the [privacy policy](https://borncode.app/borncompress-privacy).
 
 | Update available | Downloading | Updated |
 | :---: | :---: | :---: |
@@ -197,7 +205,8 @@ cancelled or FFmpeg missing, `2` failed.
   Formats Windows can't play, such as FLV, show still frames in Trim instead of playback.
 - **Encoder:** NVENC when the graphics card supports it, otherwise x264.
 
-Encoding a 20-second 1080p clip on a Ryzen 5 5600 with a GTX 1650, measured in 1.5.4:
+Encoding a 20-second 1080p clip on a Ryzen 5 5600 with a GTX 1650, measured in 1.5.4 with that
+version's older FFmpeg build (not re-measured for 1.6.0):
 
 | Encoder | Time | VMAF | Size |
 | --- | ---: | ---: | ---: |
@@ -229,8 +238,9 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 1. Run `git config core.hooksPath .githooks` once per clone. The hooks reject an outdated checkout and a
    wrong or unrecorded version.
 2. Set the version in `native/Cargo.toml` and record it in the
-   [release notes](docs/build/build-and-release.md#versioning) and `decisions.md`.
-3. Push a matching tag, such as `v1.5.15`.
+   [release notes](docs/build/build-and-release.md#versioning) and `decisions.md`, and write
+   `release-notes/<version>.md` (used as the GitHub release notes).
+3. Push a matching tag, such as `v1.6.0`.
 
 The [release workflow](.github/workflows/release.yml) tests and builds both the GitHub installer and
 the Microsoft Store package from the same commit and FFmpeg binary, submits to the Store first, then

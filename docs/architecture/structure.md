@@ -38,7 +38,7 @@ Read with:
 
 ```text
 native/
-├── Cargo.toml                       # workspace version 1.5.15, release profile (thin LTO, strip)
+├── Cargo.toml                       # workspace version 1.6.0, release profile (thin LTO, strip)
 ├── package.ps1                      # cargo build --release + lean dist\
 └── crates/
     ├── core/                        # borncompress-core (library)
@@ -90,9 +90,12 @@ native/
   can't open the file, `refresh_frame` debounces 160 ms and extracts a still with FFmpeg
   (`TrimPreviewReady`, guarded by session + generation). Apply stores `TrimRange` on the app; the
   FFmpeg command gets `-ss`/`-t` and the bitrate/warning use the selected duration.
-- **Update (shared states)**: `UpdateState` is `Downloading { percent }` or `Failed(UpdateFailure)`
-  in both builds, with `Available(UpdateInfo)` only in the MSI build and `StoreAvailable` only in
-  the Store build. `UpdateFailure` carries the InfoBar message and `Details` text.
+- **Update (shared states)**: `UpdateState` is `Failed(UpdateFailure)` in both builds, with
+  `Downloading { percent }`/`Available(UpdateInfo)` only in the MSI build and
+  `StoreAvailable`/`StoreInstalling { progress, cancelling }` only in the Store build.
+  `UpdateFailure` carries the InfoBar message and `Details` text. Store UI transitions use the pure
+  `store_flow` helper (`None`/`Available`/`Installing`/`Failed`), and `may_start_job` blocks
+  compression while installing.
 - **Update (MSI / GitHub build, `cfg(not(feature = "store"))`)**: on `create`, a background thread
   calls `check_for_update(APP_VERSION)`. A newer release shows `UpdateState::Available`;
   `InstallUpdate` checks `may_start_update` (not `Screen::Working`), downloads via WinHTTP to
@@ -100,21 +103,36 @@ native/
   starts a copy of the CLI that runs `msiexec /i … /passive /norestart`, and the window closes. The
   MSI (success) or the CLI copy (failure) reopens the app; `Startup.update` carries the result.
 - **Update (Store build, `cfg(feature = "store")`)**: on `create`, `context.run_window` obtains the
-  real HWND on the UI thread and spawns a worker that initializes MTA COM and calls
-  `StoreContext::GetDefault()` + `IInitializeWithWindow::Initialize(HWND)` +
-  `GetAppAndOptionalStorePackageUpdatesAsync()` (10 s timeout via `when` + channel). Any failure or
-  timeout is silent. Available updates produce `Message::StoreUpdateFound(StoreUpdate)` →
-  `UpdateState::StoreAvailable` (`Update available`, no version because the API does not provide a
-  target version). `InstallUpdate` uses the same `may_start_update` guard, then `context.run_window`
-  runs on the UI thread: `IInitializeWithWindow::Initialize(HWND)`,
-  `RegisterApplicationRestart("--updated", RESTART_NO_CRASH | RESTART_NO_HANG)`, builds an
-  `IIterable<StorePackageUpdate>` and calls `RequestDownloadAndInstallStorePackageUpdatesAsync`,
-  attaching a progress handler. The `IAsyncOperationWithProgress` (which is `Send`) moves to a
-  worker that `join()`s it and sends `StoreUpdateFinished(store_update_finish(overall_state))`.
-  Progress maps `StorePackageUpdateStatus.PackageDownloadProgress` through
-  `StoreUpdateState::percent` / `store_update_percent` into `UpdateProgress`. `Completed` closes the
-  window; Windows restarts the app with `--updated` when an update requires it; `Canceled` returns
-  to `StoreAvailable`; failure states show `UpdateFailure::store` and clear the pending update.
+  real HWND on the UI thread and calls `StoreContext.GetDefault()`,
+  `IInitializeWithWindow.Initialize(HWND)` and
+  `GetAppAndOptionalStorePackageUpdatesAsync()` there, attaching a completion handler that only
+  signals a channel; `StoreCheck` keeps the context/operation on the UI side. A worker only waits
+  for the 10-second timeout; the UI thread reads `Status`/`GetResults` or cancels on timeout, and
+  all context/operation objects are created and dropped on the UI thread. Failures/timeouts are
+  silent in release and debug-logged only in debug builds. Available updates set
+  `StoreUpdate` (context + updates) and `UpdateState::StoreAvailable` (`Update available`, no
+  version because the API does not provide a target version). `InstallUpdate` checks
+  `may_start_update`, runs `store_flow(InstallRequested)` and takes
+  `Local\BornCompress.EncodeOrUpdate` (the same named kernel mutex compression holds) on the UI
+  thread. `context.run_window` then runs on the UI thread: `IInitializeWithWindow`, records
+  `store_update_version` in settings, calls
+  `RegisterApplicationRestart("--updated", RESTART_NO_CRASH | RESTART_NO_HANG)` immediately before
+  building an `IIterable<StorePackageUpdate>` and calling
+  `RequestDownloadAndInstallStorePackageUpdatesAsync`, attaching progress and completion handlers.
+  The operation stays in `CompressApp::store_operation` on the UI side, so the progress banner's
+  `Cancel` button calls `operation.Cancel()` and the completion handler's message reads
+  `Status`/`GetResults`/`OverallState` on the UI thread; no worker runs COM and there is no fixed
+  timeout during consent dialogs. Progress maps `StorePackageUpdateStatus.PackageDownloadProgress`
+  through `StoreUpdateState::progress` into `StoreUpdateProgress` (`Downloading update…` until
+  `Deploying` or ≥0.8, then `Installing update…`). The progress banner and `Cancel` button appear
+  on idle/done/Trim/Working; the Store `Update available` banner stays on Working with
+  `Install update` disabled. `Completed` closes only when not Working (Windows restarts the app
+  with `--updated` when an update requires it; `--updated` shows `Updated to X.Y.Z` only when the
+  recorded version exists and differs from `APP_VERSION`); `Canceled` unregisters restart/clears
+  the recorded version and returns to `StoreAvailable`; failure states unregister/clear, show
+  per-state messages and HRESULT in `Details` for other errors, and clear the pending update.
+  Compression is blocked while installing (`may_start_job`, disabled button, Compress and
+  ConfirmClosed guards) and the mutex produces the busy InfoBar for another instance.
   GitHub update check/download/msiexec, `StarsLoaded`/star requests and `--update-failed` are
   cfg-gated out of this build; Store modules/features are cfg-gated out of the MSI build.
 - **Cancellation**: `CancelFlag` is an `Arc<AtomicBool>` watched by a helper thread in `run_ffmpeg`;
@@ -131,10 +149,12 @@ native/
 - Picker requests go through `windows_pickers::…::request(context, …)`, not modal calls inline.
 - Background work uses `std::thread` with `context.completion()`. Progress callbacks clone the
   `ComponentCompletion`; no UI object is touched off-thread.
-- Store Windows Runtime calls that require the UI thread or an owner window
-  (`IInitializeWithWindow`, `RequestDownloadAndInstallStorePackageUpdatesAsync`,
-  `RegisterApplicationRestart`) run inside `context.run_window`; the launch check and operation
-  wait run on workers, and only messages reach the UI.
+- Store Windows Runtime objects and calls (`StoreContext`, `IInitializeWithWindow`,
+  `GetAppAndOptionalStorePackageUpdatesAsync`, `RequestDownloadAndInstallStorePackageUpdatesAsync`,
+  progress/completion handlers) are created and dropped on the UI thread inside
+  `context.run_window` / message handlers; the launch-check worker only waits on a channel for the
+  timeout and the completion/progress callbacks only post messages. `RegisterApplicationRestart`
+  runs on the UI thread immediately before the install request.
 - FFmpeg stderr is read with `read_until(b'\r')` and split on both `\r` and `\n`.
 
 ## Key Files
@@ -142,16 +162,16 @@ native/
 | File | Role |
 | --- | --- |
 | `native/crates/core/src/lib.rs` | Compression rules, trim args, FFmpeg runner, duration/progress parser, frame extraction |
-| `native/crates/core/src/update.rs` | GitHub release check, manifest parsing, WinHTTP download, SHA-256, install; pure Store state/finish/progress and `may_start_update` helpers |
+| `native/crates/core/src/update.rs` | GitHub release check, manifest parsing, WinHTTP download, SHA-256, install; pure Store state/finish/progress, `store_flow`, `may_start_update` and `may_start_job` helpers |
 | `native/crates/gui/src/main.rs` | WinUI 3 window, states, trim UI, shared update banner, pickers, drag-drop |
-| `native/crates/gui/src/store_update.rs` | Store-build-only update check, UI-thread request, progress, restart registration, debug simulation |
+| `native/crates/gui/src/store_update.rs` | Store-build-only UI-thread check/request, progress/cancel, mutex `ActivityLock`, restart registration, debug simulation |
 | `native/crates/gui/build.rs` | Stages runtime, embeds BornCompress icon/version resource |
 | `native/crates/cli/src/main.rs` | `BornCompress-cli.exe` |
 | `native/package.ps1` | Build and stage `dist\` (39 files; FFmpeg payload) |
 | `installer/BornCompress.wxs`, `installer/build-msi.ps1`, `installer/shell/` | Per-machine MSI (WiX 3.11); builds + registers the sparse MSIX context menu package |
-| `installer/build-store.ps1`, `installer/test-store.ps1` | Full Store MSIX (separate identity/COM class, lean notices and source pointer); validates package and packaged `ffmpeg.exe` |
+| `installer/build-store.ps1`, `installer/test-store.ps1` | Full Store MSIX (separate identity/COM class, lean notices and source pointer); validates package, scans packaged `BornCompress.exe` for forbidden updater/simulation strings in UTF-8 and UTF-16, and validates packaged `ffmpeg.exe` |
 | `.github/workflows/lean-ffmpeg.yml` | Reusable/manual lean FFmpeg build + source bundle; clean-build notice check; test job smoke-tests `ffmpeg.exe` |
-| `.github/workflows/release.yml` | Tag `v*` -> secret/version gate, lean FFmpeg workflow, verifies artifacts, tests, builds MSI + Store MSIX, submits Store first, then draft-first GitHub Release |
+| `.github/workflows/release.yml` | Tag `v*` -> secret/version/release-notes gate, lean FFmpeg workflow, verifies artifacts, runs default + Store-feature tests, builds MSI + Store MSIX, submits Store first, then draft-first GitHub Release using `release-notes/<version>.md` |
 | `scripts/publish-store.ps1` | Reads package version and leaf file name, reports pending submission status and package entries (file name, `FileStatus`, version), ignores `PendingDelete` entries, polls a matching `CommitStarted` pending submission every 30 s for up to 10 min until it settles, skips an accepted pending or last-published submission with a remaining package matching the version or blank-version leaf file name, stops on other pending/draft/failed states without deleting anything, submits the MSIX with the pinned CLI, and waits only for commit processing (not certification) |
 | `scripts/publish-release.ps1` | Refuses published tags, resumes drafts, uploads + verifies all three assets, publishes, verifies published assets |
 | `shell_extension/` | C++ `IExplorerCommand` DLL + sparse MSIX packaging |

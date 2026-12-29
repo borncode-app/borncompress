@@ -26,31 +26,45 @@ full-trust desktop entry and its own COM class `50CDFC35-0245-41B7-9346-AD24B7C6
 `.../releases/download/v<version>/BornCompress-FFmpeg-source.zip` (no gyan.dev
 pointer). Store builds omit the CLI, never contact GitHub for updates, never run
 `msiexec`, and disable the GitHub star count; only the Microsoft Store handles
-updates. On launch, the Store build checks Microsoft Store updates on a worker
-(`StoreContext.GetDefault` + `GetAppAndOptionalStorePackageUpdatesAsync`, 10 s
-timeout, all failures/timeouts silent) and shows `Update available` with
-`Install update` / `Later` (no version number: the Store API does not expose the
-target version). `Install update` is blocked while compressing/trimming export,
-associates the window with `IInitializeWithWindow` on the UI thread, calls
-`RegisterApplicationRestart("--updated", RESTART_NO_CRASH | RESTART_NO_HANG)`,
-runs `RequestDownloadAndInstallStorePackageUpdatesAsync` on the UI thread (Windows
-shows consent dialogs), shows progress in the existing update progress UI, and
-maps every `StorePackageUpdateState` without crashing. On `Completed` the window
-closes; when Windows restarts the app for an update, the registered `--updated`
-argument produces `Updated to X.Y.Z`. Microsoft documents that automatic restart
-only happens if the app ran for at least 60 seconds before closing. `Canceled`
-returns to `Update available`; low-battery, Wi-Fi recommended/required, other
-and unknown states show `Couldn't install the update` with
-`Check your connection, or update from the Microsoft Store.` and a state detail.
-The `store` feature adds only the extra `windows` features
-(`Foundation_Collections`, `Services_Store`, `Win32_System_Recovery`,
-`Win32_System_WinRT`, `Win32_UI_Shell`) to the GUI; all existing crate pins stay
-`=0.101.0`. The Store manifest needs no new capability: `test-store.ps1` already
-restricts capabilities to exactly `rescap:Capability Name="runFullTrust"`, which
-covers these full-trust package update APIs. The notice first ships in 1.6.0, so
-it first helps when the Store release after 1.6.0 becomes available (prompting
-users on 1.6.0 to update). Debug builds with `--features store` accept
-`BORNCOMPRESS_STORE_UPDATE_SIMULATE=1` for UI screenshots without the Store API;
+updates. On launch, the Store build prepares the Store update check on the UI thread inside
+`context.run_window`: `StoreContext.GetDefault()`, `IInitializeWithWindow.Initialize(HWND)`,
+`GetAppAndOptionalStorePackageUpdatesAsync()` and a completion handler that only signals a
+channel. A worker only waits for the 10-second timeout; the UI thread reads `Status`/`GetResults`
+or cancels and drops the operation on timeout, and all COM objects are created and dropped on the
+UI apartment. All failures and timeouts are silent in release builds (debug-logged only in debug
+builds). With updates, the banner shows `Update available` with `Install update` / `Later` (no
+version number: the Store API does not expose the target version) and stays visible on
+`Screen::Working` with `Install update` disabled. Compression is blocked while a Store install is
+active (`may_start_job`, disabled `Compress to ~19MB` button, `Message::Compress` and
+`ConfirmClosed` guards; `ConfirmClosed` still disarms the close guard and clears the pending
+confirmation), and a crash-safe named kernel mutex `Local\BornCompress.EncodeOrUpdate` is acquired
+on the UI thread for encoding or Store install; another instance gets the `BornCompress is busy`
+InfoBar. `Install update` checks `may_start_update`, records the running version in settings
+(`store_update_version`), associates the window with `IInitializeWithWindow` on the UI thread,
+registers `RegisterApplicationRestart("--updated", RESTART_NO_CRASH | RESTART_NO_HANG)`
+immediately before `RequestDownloadAndInstallStorePackageUpdatesAsync` (no `RESTART_NO_PATCH`),
+and keeps the operation on the UI side; Windows shows its consent dialogs and there is no fixed
+timeout while they are open. Progress uses `Downloading update. NN%` until `Deploying` or progress
+≥ 0.8, then `Installing update. NN%`, with a `Cancel` / `Cancelling...` button that calls
+`operation.Cancel()`. Completion is read on the UI thread: `Completed` closes only when not
+`Screen::Working` (an encode running during completion finishes and the window stays open);
+`Canceled` unregisters restart, clears the recorded version and returns to `Update available` for
+retry; failures unregister/clear and show `Couldn't install the update` with type-specific copy
+(`LowBattery`: `Charge the battery and try again.`; `WiFiRecommended`: `Use Wi-Fi for this
+update.`; `WiFiRequired`: `Connect to Wi-Fi to install this update.`; `Other`/unknown: `Check your
+connection, or update from the Microsoft Store.`) and `Details` including `HRESULT 0x...` for
+other errors. On `--updated`, the Store build shows `Updated to X.Y.Z` only when a recorded
+pre-update version exists and differs from `APP_VERSION`; MSI behavior is unchanged. Microsoft
+documents that automatic restart only happens if the app ran for at least 60 seconds before
+closing. The `store` feature adds only the extra `windows` features (`Foundation_Collections`,
+`Services_Store`, `Win32_Security`, `Win32_System_Recovery`, `Win32_System_Threading`,
+`Win32_UI_Shell`) to the GUI; all existing crate pins stay `=0.101.0`. The Store manifest needs no
+new capability: `test-store.ps1` already restricts capabilities to exactly
+`rescap:Capability Name="runFullTrust"`, which covers these full-trust package update APIs. The
+notice first ships in 1.6.0, so it first helps when the Store release after 1.6.0 becomes available
+(prompting users on 1.6.0 to update). Debug builds with `--features store` accept
+`BORNCOMPRESS_STORE_UPDATE_SIMULATE=1|available|simulate|error|installing` (legacy
+`BORNCODE_STORE_UPDATE_SIMULATE`) for UI screenshots and fake states without the Store API;
 release builds have no simulation code or env-var string.
 
 `installer\test-store.ps1` checks the Store identity, workspace package version,
@@ -59,11 +73,14 @@ full-trust manifest, Store COM class, absence of installer files and
 present, restricts manifest capabilities to exactly `rescap:Capability
 Name="runFullTrust"` (also sufficient for the Store update APIs; no new capability
 was added), checks both notices byte-for-byte against
-`installer\licenses` and the release/source pointer for that version, and
-extracts and runs the packaged `ffmpeg.exe` to require GPL v2 or later, FFmpeg
-9.1, the pinned lean configuration flags (including `--enable-gpl`,
-`--enable-libx264`, `--enable-libdav1d`, `--enable-zlib`, `--enable-ffnvcodec`,
-`--enable-nvenc`) and no `--enable-version3` or `--enable-nonfree`.
+`installer\licenses` and the release/source pointer for that version, extracts
+`BornCompress.exe` and fails if it contains `latest.json`, the GitHub release API
+URL, `msiexec`, updater helper names, `--update-failed` or the debug simulation
+env vars in UTF-8/ASCII or UTF-16LE, and extracts and runs the packaged
+`ffmpeg.exe` to require GPL v2 or later, FFmpeg 9.1, the pinned lean configuration
+flags (including `--enable-gpl`, `--enable-libx264`, `--enable-libdav1d`,
+`--enable-zlib`, `--enable-ffnvcodec`, `--enable-nvenc`) and no
+`--enable-version3` or `--enable-nonfree`.
 
 Before certification, verify the matching FFmpeg and dependency source
 distribution, publish the reviewed [privacy policy](../../PRIVACY.md), and test
@@ -128,13 +145,16 @@ cargo test --workspace --manifest-path native\Cargo.toml
 cargo test --workspace --features store --manifest-path native\Cargo.toml
 ```
 
-56 tests total (the `store` feature keeps the same pure tests and builds the Store-gated GUI):
-33 core unit (bitrate, target/output name, settings, trim command, duration parsing, 43 recorded
-`parse_ffmpeg_time` cases, copy/cleanup, update manifest/version + local WinHTTP check/download,
-and 4 pure Store state/progress/finish/`may_start_update` tests), 12 core integration tests with
-`fake-ffmpeg`, 8 GUI unit tests, 3 CLI argument tests. The real Store API check/install and restart
-behavior require a packaged Store install and a real available update; see the manual checklist in
-`docs\testing\testing-strategy.md`.
+57 tests total (the `store` feature keeps the same pure tests and builds the Store-gated GUI):
+34 core unit (bitrate, target/output name, settings including the recorded Store update version,
+trim command, duration parsing, 43 recorded `parse_ffmpeg_time` cases, copy/cleanup, update
+manifest/version + local WinHTTP check/download, and 5 pure Store tests covering every state,
+progress/failure copy, progress phase switch and UI transitions including compress-while-installing,
+cancel/retry, late progress and completion while working), 12 core integration tests with
+`fake-ffmpeg`, 8 GUI unit tests, 3 CLI argument tests. The release workflow runs both the default
+and `--features store` test commands. The real Store API check/install, consent dialogs, restart
+and runtime error states require a packaged Store install and a real available update; see the
+manual checklist in `docs\testing\testing-strategy.md`.
 
 ## 2. Stage the app (`native\package.ps1`)
 
@@ -150,14 +170,15 @@ behavior require a packaged Store install and a real available update; see the m
   - `assets\brand\borncompress.ico`
   - `ffmpeg.exe` only (no `ffprobe.exe`)
 - Excludes `*.pdb`, `*.d`, `*.rlib`, `fake-ffmpeg.exe`, `encode-bench.exe` and other `.exe` files.
-- Output: **39 files**; from the next release the lean FFmpeg (~19 MiB) makes the size much smaller
-  than the stock FFmpeg 9.1 payload shipped in 1.5.15 (~105.5 MiB; runtime + apps ~58 MB).
+- Output: **39 files**; 1.6.0 ships the lean FFmpeg (~19 MiB), which makes the size much smaller
+  than the stock FFmpeg 9.1 payload shipped in 1.5.15 (~105.5 MiB; runtime + apps ~58 MB). Measured
+  1.6.0 sizes are in `release-notes/1.6.0.md`.
 - `.cargo\config.toml` links the C runtime statically (`+crt-static`), because Windows does not ship
   `VCRUNTIME140.dll` and the MSI does not install it. `package.ps1` stops if an exe still needs it. Cargo
   reads this file from the current directory upwards, so build from inside the repository.
 - `native\crates\gui\build.rs` delay-loads `api-ms-win-appmodel-runtime-l1-1-5.dll`. `windows-reactor` imports
   two functions from it that Windows 10 does not have, and a normal import stops the exe from starting there.
-- `native\crates\gui\build.rs` embeds the BornCompress icon and version (`1.5.15.0`, read from
+- `native\crates\gui\build.rs` embeds the BornCompress icon and version (`1.6.0.0`, read from
   `CARGO_PKG_VERSION`) via `rc.exe`; warns and skips if `rc.exe` is absent.
 
 ## 3. Build the MSI (`installer\build-msi.ps1`)
@@ -166,7 +187,7 @@ behavior require a packaged Store install and a real available update; see the m
 .\installer\build-msi.ps1
 ```
 
-- Reads the version from `native\Cargo.toml` (`1.5.15`) or takes `-Version`.
+- Reads the version from `native\Cargo.toml` (`1.6.0`) or takes `-Version`.
 - Calls `native\package.ps1` if `dist\BornCompress.exe` is missing (`-SkipPackage` to forbid).
 - Downloads WiX Toolset 3.11 binaries to `installer\.tools\wix311` on first use (pinned SHA-256
   `2C1888D5D1DBA377FC7FA14444CF556963747FF9A0A289A3599CF09DA03B9E2E`).
@@ -251,14 +272,15 @@ behavior require a packaged Store install and a real available update; see the m
 
 `.github/workflows/release.yml` runs on tags `v*` with top-level `contents: read`; each job
 requests only the permissions it needs. One tag releases both the GitHub MSI and the Microsoft Store
-MSIX from the same commit and the same verified lean `ffmpeg.exe`. Published `1.5.15` still contains
-the stock GPL v3 FFmpeg build; the lean pipeline below takes effect from the next release.
+MSIX from the same commit and the same verified lean `ffmpeg.exe`. 1.6.0 ships the lean GPL v2+
+FFmpeg build; published `1.5.15` still contains the stock GPL v3 build.
 
 1. The small `version` job (`contents: read`) first checks that all four Microsoft Store repository
    secrets are present and non-blank, listing only missing names and never values. It then checks that
-   tag `vX.Y.Z` matches `[workspace.package].version` in `native/Cargo.toml` and exposes the `version`
-   output. A missing secret or wrong tag fails before any build or publish work. Both `lean_ffmpeg` and
-   `build` need it.
+   tag `vX.Y.Z` matches `[workspace.package].version` in `native/Cargo.toml`, exposes the `version`
+   output, and requires `release-notes/<version>.md` to exist and be non-empty. A missing secret,
+   wrong tag or missing/empty release-notes file fails before any build or publish work. Both
+   `lean_ffmpeg` and `build` need it.
 2. The `lean_ffmpeg` job (`contents: read`) calls the reusable `.github/workflows/lean-ffmpeg.yml`
    through `uses: ./.github/workflows/lean-ffmpeg.yml`. Its `build` job builds the corresponding-source
    bundle with `make-source-bundle.py`, cross-builds the lean GPL v2+ `ffmpeg.exe` with `build.sh`,
@@ -284,8 +306,9 @@ the stock GPL v3 FFmpeg build; the lean pipeline below takes effect from the nex
    `ffmpeg.exe -hide_banner -version` must report FFmpeg 9.1 with `--enable-gpl`,
    `--enable-libx264`, `--enable-libdav1d`, `--enable-zlib`, `--enable-ffnvcodec` and
    `--enable-nvenc` and without `--enable-version3`; both notice files must exist.
-6. `cargo test --workspace` -> `native\package.ps1` -> `installer\build-msi.ps1 -SkipPackage` ->
-   `installer\build-store.ps1`. The runner has MSVC and the Windows SDK, so the C++ shell DLL and
+6. `cargo test --workspace` and `cargo test --workspace --features store` -> `native\package.ps1` ->
+   `installer\build-msi.ps1 -SkipPackage` -> `installer\build-store.ps1`. The runner has MSVC and the
+   Windows SDK, so the C++ shell DLL and
    sparse package are built/signed with a fresh self-signed cert each run and the separate Store COM
    DLL and full MSIX are packed from the same commit and verified lean `ffmpeg.exe` (the `.pfx`/`.cer`
    files are gitignored; see section 3). `installer\test-store.ps1` runs inside `build-store.ps1` and
@@ -293,7 +316,7 @@ the stock GPL v3 FFmpeg build; the lean pipeline below takes effect from the nex
    publishes anywhere.
 7. Generate `installer\out\latest.json`:
    ```json
-   {"version":"1.5.15","tag":"v1.5.15","msi_url":"https://github.com/borncode-app/borncompress/releases/download/v1.5.15/BornCompress-Setup.msi","sha256":"…","size":47800000}
+   {"version":"1.6.0","tag":"v1.6.0","msi_url":"https://github.com/borncode-app/borncompress/releases/download/v1.6.0/BornCompress-Setup.msi","sha256":"…","size":…}
    ```
 8. Attest the MSI with `actions/attest` (pinned to a commit) in the build job, which records that this
    workflow built it from the tagged commit. Check with
@@ -360,8 +383,9 @@ the stock GPL v3 FFmpeg build; the lean pipeline below takes effect from the nex
     `corresponding-source\BornCompress-FFmpeg-source.zip` with `gh release upload --clobber`,
     verifies the draft asset list has exactly the three non-empty files, publishes with
     `gh release edit --draft=false`, and verifies the published asset list. It keeps the title
-    `BornCompress <version>`, generated release notes, and the MIT/GPL notes text. The extra source
-    asset does not change the updater: it still reads `latest.json` and downloads only the MSI.
+    `BornCompress <version>`, generated notes, and the content of `release-notes/<version>.md` as the
+    release notes (that file carries the MIT/GPL notes text). The extra source asset does not change
+    the updater: it still reads `latest.json` and downloads only the MSI.
     If this GitHub `publish` job fails after the Store submission, finish it before Store
     certification ends: the Store package's `FFmpeg-notice.txt` points at
     `releases/download/v<version>/BornCompress-FFmpeg-source.zip` for this release, so the link
@@ -379,10 +403,12 @@ Release steps for maintainers:
 # 0. once per clone: git config core.hooksPath .githooks
 # 1. configure the four Store secrets once (see One-time Microsoft Store setup)
 # 2. git fetch --tags; the new version follows the newest published tag, not the local files
-# 3. bump native/Cargo.toml, shell_extension/AppxManifest.xml, AGENTS.md and CLAUDE.md
+# 3. bump native/Cargo.toml (and Cargo.lock), shell_extension/AppxManifest.xml, AGENTS.md and CLAUDE.md
 # 4. record the version under Versioning below and in a decisions.md heading ending in (X.Y.Z)
-git commit -am "chore: release v1.5.15"
-git tag v1.5.15
+# 5. write release-notes/<version>.md (required by the version job and used as the GitHub release notes)
+#    and release-notes/<version>-store.txt (plain-text Store "What's new", <=1500 chars, no GitHub download links)
+git commit -am "chore: release v1.6.0"
+git tag v1.6.0
 git push origin main --tags
 ```
 
@@ -510,8 +536,8 @@ When a bug is found in a version that is still in Store certification:
 
 ## Lean FFmpeg release and corresponding source
 
-From the next release, the release uses the lean GPL v2+ FFmpeg build from `tools/lean-ffmpeg/` instead
-of downloading the stock GPL v3 essentials build. Published `1.5.15` still contains the stock GPL v3
+From 1.6.0, the release uses the lean GPL v2+ FFmpeg build from `tools/lean-ffmpeg/` instead of
+downloading the stock GPL v3 essentials build. Published `1.5.15` still contains the stock GPL v3
 build; it has no lean `ffmpeg.exe` and no corresponding-source zip. The reusable/manual `Lean FFmpeg`
 workflow builds the lean binary and produces `dist/lean/ffmpeg.exe` and
 `dist/BornCompress-FFmpeg-source.zip`; the `build` job downloads both artifacts, checks the binary and
@@ -598,10 +624,11 @@ package source versions differ from the `make-source-bundle.py` pins; keep the c
      that pinned `ffmpeg.exe`, then `store_submit` and `publish` run normally. Commit the patch with
      the release version, and revert it after upstream recovers. Do not add inputs, toggles or a
      configuration system for this path.
-- **Broken workflow:** fix the workflow in a commit, bump the patch version (for example `1.5.15`
-  to `1.5.16`) with the normal version files, `Versioning` and `decisions.md` updates, then tag and
-  push the new version. Never reuse or overwrite a failed tag or published release; the publish
-  script stops with a clear error if a published release already exists for the tag.
+- **Broken workflow:** fix the workflow in a commit, bump the patch version (for example `1.6.0`
+  to `1.6.1`) with the normal version files, `Versioning`, `decisions.md` and
+  `release-notes/<version>.md` updates, then tag and push the new version. Never reuse or overwrite
+  a failed tag or published release; the publish script stops with a clear error if a published
+  release already exists for the tag.
 
 ### Clean developer build and CI status
 
@@ -614,10 +641,11 @@ build run `python tools/lean-ffmpeg/scan-notice-sources.py` and `python tools/le
 
 GitHub Actions run `52409009121` passed the lean `workflow_call` build, clean-build notice check,
 artifact handoff, Windows smoke test, workspace tests and MSI build. Still unproven on GitHub: the
-release `version` job and secret gate, `actions/attest` attestation, the Store steps
-(`build-store.ps1`, `test-store.ps1`, `msstore reconfigure`/`publish` and the pending-submission
-handling) and the draft-first GitHub publishing; these need a real tag run and a real Store
-submission.
+release `version` job (including the release-notes existence check) and secret gate, `actions/attest`
+attestation, the `--features store` test command, the `--features store` build and the new forbidden
+string scan in `test-store.ps1`, the Store steps (`build-store.ps1`, `test-store.ps1`,
+`msstore reconfigure`/`publish` and the pending-submission handling) and the draft-first GitHub
+publishing; these need a real tag run and a real Store submission.
 
 ## 5. Windows 11 modern context menu (MSIX)
 
@@ -639,7 +667,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
   On click it runs `BornCompress.exe "<file>"`, which opens the Trim screen for that clip.
 - The extension starts the app through the desktop Explorer (`LaunchFromExplorer`), because children of
   the packaged COM surrogate inherit its package identity and get a gray placeholder taskbar icon.
-- `AppxManifest.xml` version is `1.5.15.0`; bump it with each release. Built artifacts
+- `AppxManifest.xml` version is `1.6.0.0`; bump it with each release. Built artifacts
   (`staging/`, `.msix`, `mapping.txt`, certs) are gitignored.
 - The installed helpers under `shell\` are `register-shell.ps1`, `unregister-shell.ps1`,
   `trust-shell.ps1`, `untrust-shell.ps1` (deferred custom actions) and `remove-per-user.ps1`.
@@ -648,21 +676,22 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 ## Release Checklist
 
 - [ ] **Lean FFmpeg and source:** the `Lean FFmpeg` workflow builds the lean GPL v2+ `ffmpeg.exe`, the clean-build notice check keeps `installer/licenses` unchanged, both SHA-256 outputs are verified in release, the release preflight passes (`-L` reports GPL version 2 or later; `-version` reports FFmpeg 9.1 with the configuration flags in the notices), and `verify-source-bundle.ps1` accepts `BornCompress-FFmpeg-source.zip`; the draft-first release publishes the source zip next to the MSI (GitHub run `52409009121` covered the lean build, notice check, artifact handoff, workspace tests and MSI build; version/secret gate, attestation, Store steps and publishing still need a real tag run)
-- [ ] `cargo test --workspace --manifest-path native\Cargo.toml` passes; `cargo test --workspace --features store` (or `-p borncompress-gui --features store`) also passes
-- [ ] `cargo clippy --workspace --all-targets --manifest-path native\Cargo.toml` is clean
+- [ ] `cargo test --workspace --manifest-path native\Cargo.toml` passes; `cargo test --workspace --features store` also passes
+- [ ] `cargo clippy --workspace --all-targets --manifest-path native\Cargo.toml` and with `--features store` are clean
 - [ ] `.\native\package.ps1` succeeds (expect 39 files)
 - [ ] `.\installer\build-msi.ps1` succeeds (49 files installed); elevated install/uninstall is clean; click through install, maintenance and uninstall
-- [ ] `.\installer\build-store.ps1` succeeds and `.\installer\test-store.ps1 installer\out\BornCompress-<version>-x64.msix` passes with the lean `ffmpeg.exe`; package version, manifest capability/restriction checks, both notices, release/source pointer and GPL v2+ binary check pass
+- [ ] `.\installer\build-store.ps1` succeeds and `.\installer\test-store.ps1 installer\out\BornCompress-<version>-x64.msix` passes with the lean `ffmpeg.exe`; package version, manifest capability/restriction checks, both notices, release/source pointer, packaged exe forbidden-string scan (UTF-8 and UTF-16) and GPL v2+ binary check pass
 - [ ] Smoke test `dist\BornCompress.exe` (empty, pick/drop, trim + apply + compress to ~19MB, Save to remembered across restart, copy path, Done `Show in folder` selects the output in its real folder even when the path has spaces, cancel, close mid-encode, long warning, error details, light/dark, update banner with local feed)
-- [ ] Store build: debug build with `--features store` and `BORNCOMPRESS_STORE_UPDATE_SIMULATE=1` shows `Update available` / fake progress / return to banner; release `native\target\store\release\BornCompress.exe` has no `latest.json`, `api.github.com/repos/.../releases`, `msiexec`, `BornCompress-update`, `BORNCOMPRESS_STORE_UPDATE_SIMULATE`, or `BornCompressUpdate` strings; MSI `native\target\release\BornCompress.exe` has no Store API/`RegisterApplicationRestart` strings
-- [ ] Store real update (manual, requires Store package in a private audience/flight and a newer Store version): launch shows `Update available`; `Install update` shows Windows consent dialogs and progress; decline returns to banner; complete closes/restarts the app and shows `Updated to X.Y.Z` (system restarts only if the app ran at least 60 s); errors show the Store error InfoBar with `Details`; no banner/crash offline or without package identity; Store manifest still only `runFullTrust`
+- [ ] Store build: debug build with `--features store` and `BORNCOMPRESS_STORE_UPDATE_SIMULATE=1|error|installing` shows `Update available` / fake download and install progress / error with `Details` / return to banner, the notice stays on Working with `Install update` disabled, and compression is blocked while installing; release `native\target\store\release\BornCompress.exe` has no `latest.json`, `api.github.com/repos/.../releases`, `msiexec`, `BornCompress-update`, `BornCompressUpdate`, `BornCompress-Setup.msi`, `--update-failed`, `BORNCOMPRESS_STORE_UPDATE_SIMULATE` or `BORNCODE_STORE_UPDATE_SIMULATE` strings in UTF-8 or UTF-16; MSI `native\target\release\BornCompress.exe` has no Store API/`RegisterApplicationRestart` strings
+- [ ] Store real update (manual, requires Store package in a private audience/flight and a newer Store version): launch shows `Update available`; `Install update` shows Windows consent dialogs, `Downloading update. NN%` then `Installing update. NN%`, and `Cancel`/`Cancelling...` is available with no timeout during dialogs; pressing `Cancel` or declining returns to the banner; complete closes the app (unless compressing) and Windows restarts it with `Updated to X.Y.Z` only when the recorded pre-update version differs (system restarts only if the app ran at least 60 s); low-battery/Wi-Fi/other errors show type-specific copy with `Details`/`HRESULT`; a second instance cannot compress or install at the same time (busy InfoBar); no banner/crash offline or without package identity; Store manifest still only `runFullTrust`
 - [ ] Smoke test `dist\BornCompress-cli.exe` (copy path, encode, `--yes`, `--version`, error codes)
 - [ ] `cargo run --release --manifest-path native\Cargo.toml -p borncompress-bench --bin encode-bench` if encoding changed
 - [ ] MSIX version bumped with the app; elevated install trusts the cert, registers the sparse package, the Windows 11 right-click menu shows **Compress to ~19MB**, and clicking it opens Trim with the BornCompress icon in the taskbar (no gray placeholder)
 - [ ] Store secrets configured once (see **One-time Microsoft Store setup**) and client secret expiry recorded
 - [ ] After the first automated Store submission, screenshot captions and **What's new** text checked in Partner Center and corrected if needed
 - [ ] README/DESIGN screenshots refreshed if the UI changed
-- [ ] Tag `vX.Y.Z` equal to `Cargo.toml` version; release workflow builds MSI + Store MSIX, submits to the Store first and publishes MSI + latest.json + `BornCompress-FFmpeg-source.zip` to GitHub; if GitHub publish fails after Store submission, finish it before Store certification ends
+- [ ] `release-notes/<version>.md` exists, is non-empty and has been reviewed; `release-notes/<version>-store.txt` is plain text within 1500 characters with no GitHub download links and is ready to paste into Partner Center **What's new**
+- [ ] Tag `vX.Y.Z` equal to `Cargo.toml` version; release workflow checks the release notes, builds MSI + Store MSIX, submits to the Store first and publishes MSI + latest.json + `BornCompress-FFmpeg-source.zip` to GitHub with the notes file; if GitHub publish fails after Store submission, finish it before Store certification ends
 - [ ] Scan the MSI downloaded from the GitHub Release (not a local build) on virustotal.com; add the real result, link and screenshot to the release notes, including any detections. README holds only the steps, no per-version results
 
 ## Release hooks
@@ -678,7 +707,7 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
 
 ## Versioning
 
-`1.6.0` - The Microsoft Store build checks Microsoft Store updates at launch, shows `Update available`, installs with progress, and reopens as `Updated to X.Y.Z`; it never contacts GitHub for updates or shows the star count. The notice first ships in 1.6.0, so it first helps when the Store release after 1.6.0 is available. The MSI/GitHub build is unchanged. (Store real-update verification is still a manual desktop check.)
+`1.6.0` - The Microsoft Store build checks Microsoft Store updates at launch, shows `Update available`, installs with progress and cancel, reports per-type errors with `Details`/`HRESULT`, and reopens as `Updated to X.Y.Z` when a recorded version differs; it never contacts GitHub for updates or shows the star count. The notice first ships in 1.6.0, so it first helps when the Store release after 1.6.0 is available. The MSI/GitHub build is unchanged. Ships the lean GPL v2+ FFmpeg build (19.02 MiB instead of ~105.5 MiB), with notices and corresponding source, a 24.82 MiB MSI (down from 49.44 MiB in 1.5.15) and a 30.64 MiB Store package, plus new brand artwork. Release notes now live in `release-notes/<version>.md`, with Store "What's new" text in `release-notes/<version>-store.txt`. (Store real-update verification is still a manual desktop check.)
 
 `1.5.15` - The app icon fills its space, so it is as large as its neighbours in the right-click menu.
 

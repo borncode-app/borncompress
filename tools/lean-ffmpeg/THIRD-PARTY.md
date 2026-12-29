@@ -2,7 +2,7 @@
 
 Facts below come from the pinned source archives downloaded by
 `tools/lean-ffmpeg/build.sh` and from the Debian packages installed in the pinned build container.
-From the next release, the lean `ffmpeg.exe` is the GPL version 2 or later binary shipped with
+From 1.6.0, the lean `ffmpeg.exe` is the GPL version 2 or later binary shipped with
 BornCompress releases (built by the reusable `Lean FFmpeg` workflow, checked again and bundled by the
 release workflow); it is not committed to this repository. Published `1.5.15` still contains the
 stock GPL v3 build and has no lean corresponding-source bundle.

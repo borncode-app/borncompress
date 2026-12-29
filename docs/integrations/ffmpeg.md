@@ -13,9 +13,9 @@ trim still frames (`-frames:v 1`), probes NVENC, remuxes small files, and encode
 ## Context Snapshot
 
 - Required binary: one `ffmpeg.exe` from the lean GPL v2+ MinGW build (~19 MiB stripped), built by
-  `tools/lean-ffmpeg/`; not committed. Published `1.5.15` still contains the stock GPL v3 build; the
-  lean binary ships from the next release.
-- Shipping (from the next release): the reusable `Lean FFmpeg` workflow builds it; the release workflow
+  `tools/lean-ffmpeg/`; not committed. Published `1.5.15` still contains the stock GPL v3 build;
+  1.6.0 is the first release shipping the lean binary.
+- Shipping (from 1.6.0): the reusable `Lean FFmpeg` workflow builds it; the release workflow
   verifies its SHA-256 and the corresponding-source zip SHA-256, copies it to the repo root, then
   `native/package.ps1` copies it into `dist\` for the MSI and Store MSIX, which both bundle
   `installer\licenses\FFMPEG-COPYING.GPLv2.txt` and `THIRD-PARTY-NOTICES.txt` (the Store package also
@@ -147,10 +147,10 @@ or timeout falls back to x264. Cached per FFmpeg path. Override: `BORNCOMPRESS_E
 - **Reactor setup** stages unused WebView2 DLLs; `native\package.ps1` drops
   `Microsoft.Web.WebView2.Core.dll` and non-English locales.
 
-## Lean FFmpeg Build (from the next release)
+## Lean FFmpeg Build (from 1.6.0)
 
 `tools/lean-ffmpeg/` builds the standalone Windows x64 `ffmpeg.exe` with MinGW-w64 and static
-libraries. From the next release it is the GPL v2+ binary bundled in BornCompress releases; published
+libraries. From 1.6.0 it is the GPL v2+ binary bundled in BornCompress releases; published
 `1.5.15` still contains the stock GPL v3 build and has no lean corresponding-source zip. The local
 candidate goes to `dist\lean\ffmpeg.exe` and no binary is committed. The release workflow downloads
 the `lean-ffmpeg` and `lean-ffmpeg-source` artifacts, verifies both the binary SHA-256 and the
@@ -218,7 +218,7 @@ pwsh tools/lean-ffmpeg/smoke-test.ps1 -Ffmpeg dist/lean/ffmpeg.exe
   (1.3.2); `build.sh` and `make-notices.py` pin and verify every archive's SHA-256. Component
   licenses and the pinned Debian source hashes are listed in `tools/lean-ffmpeg/THIRD-PARTY.md`.
 - `ENABLE_SMALL` controls FFmpeg's `--enable-small` size optimization (default `1`; `ENABLE_SMALL=0`
-  omits it and writes `dist\lean-fast\ffmpeg.exe`). From the next release, the release uses the
+  omits it and writes `dist\lean-fast\ffmpeg.exe`). From 1.6.0, the release uses the
   default `ENABLE_SMALL=1` because the smaller binary keeps the MSI and update download small;
   `--enable-small` favors size over speed and may cost decode performance, and no speed comparison
   is recorded here.
@@ -256,7 +256,7 @@ pwsh tools/lean-ffmpeg/smoke-test.ps1 -Ffmpeg dist/lean/ffmpeg.exe
 - Only Windows x64 is built; the binary is stripped and much smaller than the stock essentials build
   (~19 MiB vs ~105 MiB), but decode speed and compatibility of every format are not exhaustively
   tested here. The GPL v2+ license and component notices are recorded in
-  `tools/lean-ffmpeg/THIRD-PARTY.md`; from the next release the installer and Store package ship
+  `tools/lean-ffmpeg/THIRD-PARTY.md`; from 1.6.0 the installer and Store package ship
   `FFMPEG-COPYING.GPLv2.txt` and `THIRD-PARTY-NOTICES.txt` next to `ffmpeg.exe`, and the release
   publishes the corresponding-source zip next to the MSI.
 

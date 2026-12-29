@@ -1,0 +1,5 @@
+BornCompress 1.6.0
+
+- Smaller download: FFmpeg is now a lean build (~19 MB instead of ~105 MB), under GPL v2 or later.
+- New BornCompress logo and wordmark.
+- Microsoft Store builds check for updates in the Store at launch. When a newer Store version is available, Update available appears with Install update and Later; installs show Downloading update and Installing update progress with a Cancel button. The notice will prompt you when the next Store release is available.

@@ -9,7 +9,7 @@
 Trim a clip to the part worth sharing, then compress it to at most 19 MB so it can be
 uploaded to Discord. Discord's free tier limits uploads to 20 MB (10 MB before August 2026). The
 app does trim + compress in one FFmpeg pass, supports right-click from Explorer, and checks GitHub
-Releases for updates on launch.
+Releases (MSI build) or Microsoft Store (Store build) for updates on launch.
 
 ## Target Users
 
@@ -29,7 +29,7 @@ Releases for updates on launch.
 | Video processing | FFmpeg (single external `ffmpeg.exe`) | Probe duration, render trim frames, H.264/AAC encode |
 | Packaging | Cargo + `native/package.ps1` | Stages lean self-contained `dist\` (no ffprobe, no unused WebView2) |
 | Installer | WiX 3.11 MSI (`installer/`) | Per-machine (UAC), `C:\Program Files\BornCompress`, Start Menu + Desktop shortcuts, registers sparse context-menu MSIX |
-| Auto-update | GitHub Releases + `latest.json` | Launch check, SHA-256 verified MSI, `msiexec /passive` |
+| Auto-update | GitHub Releases + `latest.json`; Microsoft Store update API in the Store build | MSI launch check, SHA-256 verified MSI, `msiexec /passive`; Store launch check, progress/cancel, Windows restart |
 | Shell extension | C++ COM DLL + sparse MSIX | Native Windows 11 modern context menu, installed by the MSI; Windows 10 gets a registry command instead |
 | License | MIT | Open, permissive |
 
@@ -38,14 +38,14 @@ Releases for updates on launch.
 1. **WinUI 3 window** — drop/choose a video, optionally Trim, then Compress
 2. **Right-click Context Menu** — "Compress to ~19MB" launches `BornCompress.exe <path>` on the Trim screen
 3. **CLI** — `BornCompress-cli.exe <video> [--yes]`
-4. **Auto-update** — once on launch, compares the app version with the latest GitHub Release
+4. **Auto-update** — once on launch, compares the app version with the latest GitHub Release (MSI build) or asks Microsoft Store for package updates (Store build)
 
 ## Context Snapshot
 
 - Rust workspace in `native/`: `core` (library), `gui` (`BornCompress.exe`), `cli` (`BornCompress-cli.exe`), `bench` (`encode-bench.exe`)
 - English-only UI; copy is trimmed to avoid botsplaining (see [[DESIGN]])
 - Windows target (WinUI 3 + self-contained Windows App Runtime beside the exe)
-- Fix version `1.5.15` in `native/Cargo.toml`; tag `v1.5.15` triggers `.github/workflows/release.yml`
+- Fix version `1.6.0` in `native/Cargo.toml`; tag `v1.6.0` triggers `.github/workflows/release.yml`; `release-notes/1.6.0.md` holds the GitHub release notes
 - FFmpeg is the only bundled media binary; `ffprobe` was removed
 - Output is H.264 video + AAC audio in MP4
 
@@ -80,7 +80,7 @@ Read with:
 
 - Author: Piyabordee
 - AI-Assisted Development: 100% developed with AI assistance (Author designed logic, AI implemented code)
-- First Release: v1.0.0 (current: v1.5.15, 19MB-only target, remembered Save-to folder, remembered Trim volume, context-menu launches through Explorer)
+- First Release: v1.0.0 (current: v1.6.0, 19MB-only target, remembered Save-to folder, remembered Trim volume, context-menu launches through Explorer, Microsoft Store update notices, lean FFmpeg and new brand)
 
 ---
 
