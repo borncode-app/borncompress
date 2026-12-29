@@ -49,7 +49,7 @@ native/
     │   │   ├── find_ffmpeg / find_ffmpeg_beside / probe_binary
     │   │   ├── get_video_info / get_video_duration (ffmpeg -i metadata, no ffprobe), available_cpus
     │   │   ├── detect_h264_encoder(_with) + cache + NVENC probe
-    │   │   ├── build_ffmpeg_command(..., trim) -> CommandPlan (large-x264 caps above 1080p)
+    │   │   ├── build_ffmpeg_command(..., trim) -> CommandPlan (large-x264 caps above 2560×1440, 4K only)
     │   │   ├── should_copy_source, default_output_path, load_default_output_dir / remember_output_dir, load_save_beside_video / remember_save_beside_video, TrimVolume, load_trim_volume / remember_trim_volume, copy_or_remux, remove_partial_output
     │   │   ├── EncodeJob, CancelFlag, run_ffmpeg, extract_frame
     │   │   └── env_flag (BORNCOMPRESS_* with legacy BORNCODE_* fallback)
@@ -88,8 +88,9 @@ native/
   `(attached pic)`, scored by pixel count plus the 5,000,000 default-disposition bonus like FFmpeg
   9.1 `map_auto_video`); GUI and CLI pass `resolution` and `available_cpus()` in `EncodeOptions`,
   and `build_ffmpeg_command` adds `-rc-lookahead 15` always plus `-threads 8`/`-threads 12` only
-  when FFmpeg/x264 automatic thread counts are higher for x264 above 1920×1080 (unknown CPU count
-  omits both thread flags; 1080p and NVENC commands unchanged).
+  when FFmpeg/x264 automatic thread counts are higher for 4K x264 above 2560×1440 (unknown CPU
+  count omits both thread flags; 1440p including 2560×1440 and 1440×2560, 1080p and NVENC commands
+  are unchanged from 1.6.0).
 - **Trim**: `OpenTrim` spawns `trim_prepare_worker` (probe, then `Player::open`). `Player` runs
   `Windows.Media.Playback.MediaPlayer` in frame-server mode; its events arrive on worker threads and
   copy each frame into a swap chain (behind a mutex) shown by a `SwapChainPanel`. A 33 ms `TrimTick`

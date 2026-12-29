@@ -1,6 +1,6 @@
 BornCompress 1.6.1
 
-- Less memory for videos larger than 1080p without NVIDIA encoding: on a 12-thread PC, compressing a 60-second 4K test video used about 2.4 GB of memory instead of about 3.3 GB. PCs with fewer threads save less.
+- Less memory for 4K videos without NVIDIA encoding: on a 12-thread PC, compressing a 60-second 4K test video used about 2.4 GB of memory instead of about 3.3 GB. PCs with fewer threads save less.
 - In the Microsoft Store version, the "Updated to" notice now also appears when you open the app from the right-click menu, and it is no longer lost when another window is open. This applies to updates made from 1.6.1 onward.
 - In the Microsoft Store version, the busy message is no longer hidden behind the long-video prompt. If the app data folder cannot be accessed, the app now shows that error instead of saying it is busy.
 

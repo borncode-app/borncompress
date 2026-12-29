@@ -80,8 +80,9 @@ ffmpeg -y [-ss START] [-threads 8] -i <input> [-t DURATION]
   <output>
 ```
 
-When the probed video is larger than 1920×1080 and x264 is used, `-rc-lookahead 15` is always added
-(preset `faster` defaults to lookahead 20). Lookahead 15 was chosen from the 60 s 4K test: mean VMAF
+When the probed video is larger than 2560×1440 (4K only, including portrait and cropped 4K such as
+3840×1600; 2560×1440 and 1440×2560 stay unchanged from 1.6.0) and x264 is used, `-rc-lookahead 15`
+is always added (preset `faster` defaults to lookahead 20). Lookahead 15 was chosen from the 60 s 4K test: mean VMAF
 drop 0.06 vs old (lookahead 8: 0.95) at 2424.7 MB peak commit vs 3324.9 MB old (-27%); lookahead 8
 and 10 are kept only as rejected comparison rows in [[docs/reference/constants]]. The thread caps
 only ever lower FFmpeg/x264 automatic values, using the CPU count from
@@ -90,8 +91,8 @@ only ever lower FFmpeg/x264 automatic values, using the CPU count from
 after `-b:v` only when x264's automatic threads are above 12. FFmpeg 9.1 uses
 `min(cpus + 1, 16)` for frame decoding and `min(min(cpus, ceil(height / 16)) + 1, 16)` for slice
 decoding; x264 uses `min(cpus * 3 / 2, max(1, ceil(height / 16) / 2))` (integer division,
-frame threads, not sliced). 1080p, unknown-resolution and NVENC commands are unchanged. See
-[[docs/reference/constants]].
+frame threads, not sliced). 1440p (including 2560×1440 and 1440×2560), 1080p, unknown-resolution and
+NVENC commands are byte-identical to 1.6.0. See [[docs/reference/constants]].
 
 ### Encoding (NVENC)
 

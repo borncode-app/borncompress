@@ -31,8 +31,9 @@ pub const MIN_VIDEO_BITRATE_KBPS: f64 = 64.0;
 pub const MAX_WARN_DURATION_SECONDS: f64 = 300.0;
 /// Inputs at or below the output limit are copied/remuxed instead of re-encoded.
 pub const COPY_MAX_BYTES: u64 = MAX_OUTPUT_BYTES;
-/// x264 encodes above 1080p cap decoder/encoder threads and lookahead to bound frame memory.
-const LARGE_FRAME_PIXELS: u64 = 1920 * 1080;
+/// x264 encodes larger than 2560x1440 (4K and cropped/portrait 4K) cap decoder/encoder threads
+/// and lookahead to bound frame memory; 1440p and smaller keep the 1.6.0 command.
+const LARGE_FRAME_PIXELS: u64 = 2560 * 1440;
 const LARGE_X264_DECODER_THREADS: &str = "8";
 const LARGE_X264_ENCODER_THREADS: &str = "12";
 const LARGE_X264_LOOKAHEAD: &str = "15";
@@ -1660,7 +1661,7 @@ mod tests {
     }
 
     #[test]
-    fn large_x264_limits_apply_only_above_1080p_x264() {
+    fn large_x264_limits_apply_only_to_4k_x264() {
         let command = |encoder: Encoder, resolution: Option<(u32, u32)>| {
             build_ffmpeg_command(
                 Path::new("ffmpeg"),
@@ -1670,26 +1671,69 @@ mod tests {
                 &EncodeOptions {
                     encoder,
                     resolution,
+                    cpus: Some(12),
                     ..EncodeOptions::default()
                 },
                 None,
             )
             .unwrap()
             .command
+            .into_iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
         };
         let default_x264 = command(Encoder::X264, None);
-        let hd_x264 = command(Encoder::X264, Some((1920, 1080)));
-        let portrait_x264 = command(Encoder::X264, Some((1080, 1920)));
-        let qhd_x264 = command(Encoder::X264, Some((2560, 1440)));
-        let uhd_x264 = command(Encoder::X264, Some((3840, 2160)));
-        assert_eq!(hd_x264, default_x264);
-        assert_eq!(portrait_x264, default_x264);
-        assert_ne!(qhd_x264, default_x264);
-        assert_ne!(uhd_x264, default_x264);
-        let hd_nvenc = command(Encoder::Nvenc, Some((1920, 1080)));
-        let uhd_nvenc = command(Encoder::Nvenc, Some((3840, 2160)));
-        assert_eq!(uhd_nvenc, hd_nvenc);
-        assert_eq!(uhd_nvenc, command(Encoder::Nvenc, None));
+        assert!(!default_x264.contains(&"-threads".to_string()));
+        assert!(!default_x264.contains(&"-rc-lookahead".to_string()));
+        for resolution in [
+            Some((1920, 1080)),
+            Some((2560, 1440)),
+            Some((1440, 2560)),
+            None,
+        ] {
+            assert_eq!(
+                command(Encoder::X264, resolution),
+                default_x264,
+                "resolution={resolution:?}"
+            );
+        }
+        for resolution in [
+            Some((3840, 2160)),
+            Some((2160, 3840)),
+            Some((4096, 2160)),
+            Some((3840, 1600)),
+        ] {
+            let limited = command(Encoder::X264, resolution);
+            assert_ne!(limited, default_x264, "resolution={resolution:?}");
+            let threads: Vec<_> = limited
+                .iter()
+                .enumerate()
+                .filter(|&(_, arg)| arg == "-threads")
+                .map(|(index, _)| limited[index + 1].as_str())
+                .collect();
+            assert_eq!(threads, vec!["8", "12"], "resolution={resolution:?}");
+            let lookahead = limited
+                .iter()
+                .position(|arg| arg == "-rc-lookahead")
+                .expect("4K x264 command has a lookahead");
+            assert_eq!(limited[lookahead + 1], "15", "resolution={resolution:?}");
+        }
+        let default_nvenc = command(Encoder::Nvenc, None);
+        for resolution in [
+            Some((1920, 1080)),
+            Some((2560, 1440)),
+            Some((3840, 2160)),
+            Some((4096, 2160)),
+            Some((2160, 3840)),
+            Some((3840, 1600)),
+            None,
+        ] {
+            assert_eq!(
+                command(Encoder::Nvenc, resolution),
+                default_nvenc,
+                "resolution={resolution:?}"
+            );
+        }
     }
 
     #[test]

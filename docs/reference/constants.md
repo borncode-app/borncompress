@@ -45,10 +45,10 @@ size, quality, or prompts for both the GUI and the CLI.
 | `MIN_VIDEO_BITRATE_KBPS` | 64 | CLI warning threshold |
 | `MAX_WARN_DURATION_SECONDS` | 300 | Ask before encoding clips over 5 minutes |
 | `COPY_MAX_BYTES` | 19,000,000 (`MAX_OUTPUT_BYTES`) | Untrimmed inputs at/below this are copied/remuxed |
-| `LARGE_FRAME_PIXELS` | 1920×1080 | x264 memory caps apply above this pixel count |
-| `LARGE_X264_DECODER_THREADS` | `"8"` | Lowering cap for FFmpeg decoder threads above 1080p, used only when automatic threads > 8 |
-| `LARGE_X264_ENCODER_THREADS` | `"12"` | Lowering cap for x264 threads above 1080p, used only when automatic threads > 12 |
-| `LARGE_X264_LOOKAHEAD` | `"15"` | Always applied x264 `-rc-lookahead` cap for large x264 |
+| `LARGE_FRAME_PIXELS` | 2560×1440 | x264 memory caps apply above this pixel count (4K only; 1440p unchanged) |
+| `LARGE_X264_DECODER_THREADS` | `"8"` | Lowering cap for FFmpeg decoder threads above 2560×1440 (4K only), used only when automatic threads > 8 |
+| `LARGE_X264_ENCODER_THREADS` | `"12"` | Lowering cap for x264 threads above 2560×1440 (4K only), used only when automatic threads > 12 |
+| `LARGE_X264_LOOKAHEAD` | `"15"` | Always applied x264 `-rc-lookahead` cap for large x264 (4K only) |
 | `FFMPEG_MAX_AUTO_THREADS` | `16` | FFmpeg 9.1 automatic frame/slice decoder thread limit |
 
 `default_output_path(input)` names the default output `{stem}_compressed_19mb.mp4` next to the input.
@@ -117,20 +117,22 @@ to 10 s uses the 10 s row (~14,200 kbps video).
 | `-b:a` | `128k` | Audio bitrate | `64k`, `256k` |
 | `-threads` (large x264 decoder) | `8` before `-i` | Lowers FFmpeg automatic decoder threads only when they exceed 8 | — |
 | `-threads` (large x264 encoder) | `12` after `-b:v` | Lowers x264 automatic threads only when they exceed 12 | — |
-| `-rc-lookahead` (large x264) | `15` | Always applied above 1080p; preset `faster` default is 20 | — |
+| `-rc-lookahead` (large x264) | `15` | Always applied above 2560×1440 (4K only); preset `faster` default is 20 | — |
 | `-y` | flag | Overwrite output silently | — |
 
 ### Large x264 memory caps
 
 `EncodeOptions::resolution` (from `get_video_info`) and `EncodeOptions::cpus` (from
 `std::thread::available_parallelism()`) select the caps only when x264 is used and
-`width × height > 1920 × 1080`. `-rc-lookahead 15` is always added. `-threads 8` before `-i` is added
+`width × height > 2560 × 1440` (4K only: 3840×2160, 4096×2160, portrait 4K and cropped 4K such as
+3840×1600; 2560×1440, 1440×2560 and smaller stay on the exact 1.6.0 command).
+`-rc-lookahead 15` is always added. `-threads 8` before `-i` is added
 only when FFmpeg's automatic decoder threads exceed 8 (frame: `min(cpus + 1, 16)`; slice:
 `min(min(cpus, ceil(height / 16)) + 1, 16)`), and `-threads 12` after `-b:v` only when x264's
 automatic threads exceed 12 (`min(cpus * 3 / 2, max(1, ceil(height / 16) / 2))` with integer
 division, frame threads, not sliced). When the CPU count is unknown both thread flags are omitted.
-The caps therefore never raise threads on small CPUs; 1080p and NVENC commands are byte-identical
-to before.
+The caps therefore never raise threads on small CPUs; 1440p (including 2560×1440 and 1440×2560),
+1080p, unknown-resolution and NVENC commands are byte-identical to 1.6.0.
 
 The earlier 4-second synthetic measurements below also used a 12-CPU host and the rejected lookahead
 8; the review measurements with the chosen lookahead 15 (60 s realistic low-bitrate quality and
