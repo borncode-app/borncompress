@@ -21,20 +21,57 @@ Source of truth in code:
 
 ## Brand
 
-BornCompress uses the approved **BornCode A1 / BornCode** mark. The published master
-[borncode-mark-color.svg](https://borncode.app/assets/brand/borncode-mark-color.svg) is the single source:
-three separate stacked polygons on a transparent `0 0 16 16` viewBox, with no blur, drop shadow or glass
-gloss. Each layer has a diagonal top-left to bottom-right gradient (`userSpaceOnUse` over the layer) and a
-0.5-unit round-joined edge:
+BornCompress uses **Balanced Blurple**, a product recolour of the approved **BornCode A1 / BornCode**
+mark (variant B). The geometry is the published master
+[borncode-mark-color.svg](https://borncode.app/assets/brand/borncode-mark-color.svg): three separate
+stacked polygons on a transparent `0 0 16 16` viewBox, with no blur, drop shadow or glass gloss. Each
+layer keeps its diagonal top-left to bottom-right gradient (`userSpaceOnUse` over the layer) and a
+0.5-unit round-joined edge; only the colours differ from the corporate A1 master:
 
 | Layer | Polygon points | Gradient | Edge |
 | --- | --- | --- | --- |
-| Apex | `7.9,1.2 11.2,7.1 5.25,5.9` | `#97C4EA` → `#62A5DF` | `#F5F8FC` |
-| Middle | `4.8,6.7 11.85,8.05 13.1,10.3 3.15,9.55` | `#8BB0DF` → `#4F87CE` | `#D9E2EE` |
-| Base | `2.55,10.45 13.65,11.3 15.4,14.1 0.55,14.1` | `#7788C2` → `#314BA3` | `#A9C7EC` |
+| Apex | `7.9,1.2 11.2,7.1 5.25,5.9` | `#A5B4FC` → `#8B96F8` | `#F7F8FF` |
+| Middle | `4.8,6.7 11.85,8.05 13.1,10.3 3.15,9.55` | `#8994F7` → `#6D78F3` | `#E5E8FE` |
+| Base | `2.55,10.45 13.65,11.3 15.4,14.1 0.55,14.1` | `#7983F5` → `#5865F2` | `#C9CEFC` |
 
-Every SVG in `assets/brand/` embeds those official polygons and gradients exactly as published, scaled
-only with a `transform`, and keeps the published 0.5 stroke width.
+Product accents: deep `#5865F2`, light `#A5B4FC`. Banner rays, the right-hand compress icon and
+installer backgrounds keep `#A5B4FC` accents and `#05132E` → `#101F42` backgrounds. The wordmark
+has two solid fills and no stroke: `Born` is `#FFFFFF` on dark and `#2D4799` on light; `Compress`
+is `#A5B4FC` on dark and `#5865F2` on light. The Balanced Blurple B mark stays as it is.
+
+**Wordmark rule:** The BornCompress wordmark is **Comfortaa SemiBold (600)** converted to outlines
+from the Google Fonts source `ofl/comfortaa/Comfortaa[wght].ttf` (SIL Open Font License 1.1,
+instanced at `wght=600` with fontTools), matching the BornCode reference
+`borncode-a1-color-dark.svg`. It is two filled `<path>` elements (`Born` and `Compress`, sharing
+the same Comfortaa outlines and `fill-rule="nonzero"`; no `<text>`, no `font-family`, no stroke)
+in the same path coordinate space as that reference: 56.8165 px em
+at 1000 upem (`scale 0.0568165`), glyph origin `(148.998324, 368)`, baseline `y=368`, pure
+horizontal advances without kerning or tracking, and the exact casing `BornCompress` (capital
+`B` and `C` only). The two fills are `#FFFFFF` (`Born`) and `#A5B4FC` (`Compress`) on dark
+(`borncompress-logo.svg`, `borncompress-banner.svg`), and `#2D4799` (`Born`) and `#5865F2`
+(`Compress`) on light (`borncompress-light.svg`); the old `#f4f8ff` Born fill and the custom
+stroked `Compress` letters are retired.
+
+**Overlapping contours:** Comfortaa glyph contours overlap at joins (notably `r`, `n`, `m`, `e`);
+never fill the wordmark with `evenodd` because it cuts those overlaps into stray holes. Use the
+font's native winding with `fill-rule="nonzero"`, or union overlapping contours first, while
+keeping intended counters (`B`, `o`, `p`, `e`). After every regeneration and before release,
+inspect the `r`, `n`, `m`, `e` joins at zoom and at actual size in both light and dark variants
+across the SVG, PNG banner and installer hero.
+
+The wordmark keeps the existing layouts: on the `680×151` horizontal logo it uses
+`translate(71.97 -270.21)` (ink `x=226.65` to `662.66`, baseline `y=97.79`), and on the
+`412×88` banner it sits in `translate(19 22) scale(.4)` with `translate(50.97 -291.21)`.
+Mark transforms, canvas sizes, banner rays/icon and every other layout detail stay unchanged.
+Raster outputs use the same paths and colours: `borncompress-logo.png` and
+`borncompress-light.png` at `1360×302` (transparent, mark edge thinned to 0.25),
+`borncompress-banner.png` at `1236×264`, `borncompress-banner-412.png` at `412×88`, and
+`installer/assets/hero.bmp` made from `borncompress-logo.png` by `installer/make-art.ps1`.
+The mark-only icons (`borncompress-icon.*`, `borncompress.ico`, `Square150x150Logo.png`,
+`Square44x44Logo.png`) carry no wordmark and stay as they are.
+
+Every SVG in `assets/brand/` keeps the A1 polygons, gradient coordinates and 0.5 stroke width, scaled
+only with a `transform`; raster outputs use the same palette and optical-size rule.
 
 **App-side optical-size rule:** raster output at 48 px and up thins the edge to 0.25 units so the mark
 keeps a fine rim at large sizes (icon, logo, light and banner PNGs, `.ico` 48/64/256 px,
@@ -44,9 +81,9 @@ and `Square44x44Logo.png`) keep the published 0.5 stroke.
 `assets/brand/` holds the icon, light and dark logos, banner and `borncompress.ico` (16, 20, 24, 32, 40,
 48, 64 and 256 px, no empty margin; at 16-32 px the mark fills about 90% of the height).
 
-The company-wide BornCode design system is the single source of truth: <https://borncode.app/DESIGN.md>.
-Brand artwork backgrounds use its dark tokens: surface `#05132E`, band `#101F42`, text `#FFFFFF`,
-muted `#D9E2EE`, line `#FFFFFF33`, link `#97C4EA`, focus `#A9C7EC`.
+The company-wide BornCode design system is the single source of truth for the corporate brand:
+<https://borncode.app/DESIGN.md>. Brand artwork backgrounds use its dark tokens: surface `#05132E`,
+band `#101F42`, text `#FFFFFF`, line `#FFFFFF33`.
 
 ---
 
@@ -82,7 +119,7 @@ Rules that keep it out of the "generated template" look:
 | Progress | WinUI `ProgressBar` default accent, determinate or indeterminate |
 | Trim bar | `CardBackground` + `CardStroke`, 8 px radius; track is `PrimaryText` at 12% |
 | Trim selection | `Accent` fill at 30%, 2 px `Accent` top/bottom edges, Accent handles; playhead `PrimaryText` |
-| Brand colours (BornCode A1 mark; dark surface `#05132E` / band `#101F42`) | Brand assets, installer BMPs and window/installer icons only; never hardcoded in app controls |
+| Brand colours (Balanced Blurple: deep `#5865F2` / light `#A5B4FC`; dark surface `#05132E` / band `#101F42`) | Brand assets, installer BMPs and window/installer icons only; never hardcoded in app controls |
 
 `BORNCOMPRESS_THEME=light|dark` is a hidden QA override for screenshots; normal runs use
 `WindowTheme::System`. Legacy `BORNCODE_THEME` still works.
@@ -100,7 +137,8 @@ Rules that keep it out of the "generated template" look:
 | Trim times (`0:39.5`, `10.0 s`, `0:49.5`) | 14 px; selected duration semibold |
 | Details text | 12 px, 72% opacity, selectable, wrapped |
 
-The BornCompress wordmark stays inside the brand PNG/SVG assets.
+The BornCompress wordmark is outlined Comfortaa SemiBold (600) inside the brand SVG/PNG/BMP assets;
+UI text never uses Comfortaa.
 
 ---
 
