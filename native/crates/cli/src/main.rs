@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 use borncompress_core::{
     CancelFlag, EncodeJob, EncodeOptions, INSTALL_UPDATE_ARG, MAX_WARN_DURATION_SECONDS,
     MIN_VIDEO_BITRATE_KBPS, RunOutcome, copy_or_remux, default_output_path, detect_h264_encoder,
-    find_ffmpeg, format_duration, get_video_duration, install_and_report, remove_partial_output,
-    same_file_path, should_copy_source,
+    find_ffmpeg, format_duration, get_video_duration, get_video_info, install_and_report,
+    remove_partial_output, same_file_path, should_copy_source,
 };
 
 struct Args {
@@ -132,8 +132,8 @@ fn run(input: &Path, yes: bool) -> i32 {
         }
     }
 
-    let duration = match get_video_duration(&ffmpeg, input) {
-        Ok(duration) if duration > 0.0 && duration.is_finite() => duration,
+    let video = match get_video_info(&ffmpeg, input) {
+        Ok(info) if info.duration > 0.0 && info.duration.is_finite() => info,
         Ok(_) => {
             println!("ERR: Reported duration is zero.");
             return 2;
@@ -143,6 +143,7 @@ fn run(input: &Path, yes: bool) -> i32 {
             return 2;
         }
     };
+    let duration = video.duration;
     let encoder = detect_h264_encoder(&ffmpeg);
     let job = EncodeJob {
         ffmpeg,
@@ -151,6 +152,7 @@ fn run(input: &Path, yes: bool) -> i32 {
         duration,
         options: EncodeOptions {
             encoder,
+            resolution: video.resolution,
             ..EncodeOptions::default()
         },
         trim: None,

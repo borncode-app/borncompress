@@ -24,6 +24,11 @@ fn main() {
                     "Input #0, mov,mp4, from '{}':\n  Duration: {hours:02}:{minutes:02}:{seconds:05.2}, start: 0.0, bitrate: 100 kb/s",
                     args[3]
                 );
+                if let Some(resolution) = read_resolution(&args[3]) {
+                    eprintln!(
+                        "  Stream #0:0[0x1](und): Video: h264 (avc1 / 0x31637661), yuv420p, {resolution}, 30 fps"
+                    );
+                }
                 process::exit(1);
             }
             None => {
@@ -123,4 +128,12 @@ fn read_duration(path: &str) -> Option<f64> {
         }
     }
     None
+}
+
+fn read_resolution(path: &str) -> Option<String> {
+    let content = fs::read_to_string(path).ok()?;
+    content
+        .lines()
+        .find_map(|line| line.strip_prefix("RESOLUTION="))
+        .map(|value| value.trim().to_string())
 }

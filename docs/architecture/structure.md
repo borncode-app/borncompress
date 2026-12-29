@@ -45,11 +45,11 @@ native/
     │   ├── src/lib.rs
     │   │   ├── constants / Encoder / TrimRange / CoreError
     │   │   ├── calculate_video_bitrate, format_duration
-    │   │   ├── parse_ffmpeg_time, parse_duration_line
+    │   │   ├── parse_ffmpeg_time, parse_duration_line, parse_video_resolution
     │   │   ├── find_ffmpeg / find_ffmpeg_beside / probe_binary
-    │   │   ├── get_video_duration (ffmpeg -i metadata, no ffprobe)
+    │   │   ├── get_video_info / get_video_duration (ffmpeg -i metadata, no ffprobe)
     │   │   ├── detect_h264_encoder(_with) + cache + NVENC probe
-    │   │   ├── build_ffmpeg_command(..., trim) -> CommandPlan
+    │   │   ├── build_ffmpeg_command(..., trim) -> CommandPlan (large-x264 caps above 1080p)
     │   │   ├── should_copy_source, default_output_path, load_default_output_dir / remember_output_dir, load_save_beside_video / remember_save_beside_video, TrimVolume, load_trim_volume / remember_trim_volume, copy_or_remux, remove_partial_output
     │   │   ├── EncodeJob, CancelFlag, run_ffmpeg, extract_frame
     │   │   └── env_flag (BORNCOMPRESS_* with legacy BORNCODE_* fallback)
@@ -83,6 +83,10 @@ native/
 
 - **Worker events**: `Progress(u32)`, `Done { output, size_mb }`, `NeedsConfirm { duration, command, output }`,
   `Cancelled`, `Failed { kind, details }`.
+- **Probe / command**: `get_video_info` reads duration and resolution from the single
+  `ffmpeg -hide_banner -i` probe; GUI and CLI pass `resolution` in `EncodeOptions`, and
+  `build_ffmpeg_command` adds `-threads 8` before `-i` and `-threads 12 -rc-lookahead 8` after
+  `-b:v` only for x264 above 1920×1080 (1080p and NVENC commands unchanged).
 - **Trim**: `OpenTrim` spawns `trim_prepare_worker` (probe, then `Player::open`). `Player` runs
   `Windows.Media.Playback.MediaPlayer` in frame-server mode; its events arrive on worker threads and
   copy each frame into a swap chain (behind a mutex) shown by a `SwapChainPanel`. A 33 ms `TrimTick`

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use borncompress_core::{
     CancelFlag, EncodeJob, EncodeOptions, Encoder, MAX_OUTPUT_BYTES, RunOutcome,
     build_ffmpeg_command, copy_or_remux, detect_h264_encoder, extract_frame, get_video_duration,
-    run_ffmpeg,
+    get_video_info, run_ffmpeg,
 };
 
 fn fake_bin() -> PathBuf {
@@ -42,6 +42,22 @@ fn video_duration_reads_ffmpeg_output() {
     assert!((duration - 65.04).abs() < 1e-9);
     let bad = write_input(&dir, "bad.mp4", "not a video");
     assert!(get_video_duration(&fake_bin(), &bad).is_err());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn video_info_reads_duration_and_resolution() {
+    let dir = temp_dir("video-info");
+    let input = write_input(&dir, "clip.mp4", "DURATION=65.04\nRESOLUTION=3840x2160\n");
+    let info = get_video_info(&fake_bin(), &input).unwrap();
+    assert!((info.duration - 65.04).abs() < 1e-9);
+    assert_eq!(info.resolution, Some((3840, 2160)));
+    let plain = write_input(&dir, "plain.mp4", "DURATION=10\n");
+    let info = get_video_info(&fake_bin(), &plain).unwrap();
+    assert!((info.duration - 10.0).abs() < 1e-9);
+    assert_eq!(info.resolution, None);
+    let bad = write_input(&dir, "bad.mp4", "not a video");
+    assert!(get_video_info(&fake_bin(), &bad).is_err());
     let _ = fs::remove_dir_all(&dir);
 }
 

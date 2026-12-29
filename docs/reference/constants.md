@@ -45,6 +45,10 @@ size, quality, or prompts for both the GUI and the CLI.
 | `MIN_VIDEO_BITRATE_KBPS` | 64 | CLI warning threshold |
 | `MAX_WARN_DURATION_SECONDS` | 300 | Ask before encoding clips over 5 minutes |
 | `COPY_MAX_BYTES` | 19,000,000 (`MAX_OUTPUT_BYTES`) | Untrimmed inputs at/below this are copied/remuxed |
+| `LARGE_FRAME_PIXELS` | 1920×1080 | x264 memory caps apply above this pixel count |
+| `LARGE_X264_DECODER_THREADS` | `"8"` | Decoder thread cap for large x264 |
+| `LARGE_X264_ENCODER_THREADS` | `"12"` | x264 thread cap for large x264 |
+| `LARGE_X264_LOOKAHEAD` | `"8"` | x264 `-rc-lookahead` cap for large x264 |
 
 `default_output_path(input)` names the default output `{stem}_compressed_19mb.mp4` next to the input.
 
@@ -110,7 +114,27 @@ to 10 s uses the 10 s row (~14,200 kbps video).
 | `-pix_fmt` | `yuv420p` | Force 8-bit H.264 output (10-bit/HDR-safe) | — |
 | `-c:a` | `aac` | AAC audio (MP4 standard) | `libmp3lame` |
 | `-b:a` | `128k` | Audio bitrate | `64k`, `256k` |
+| `-threads` (large x264 decoder) | `8` before `-i` | Caps decoder frame threads above 1080p | — |
+| `-threads` (large x264 encoder) | `12` after `-b:v` | Caps x264 frame threads above 1080p | — |
+| `-rc-lookahead` (large x264) | `8` | Cuts lookahead frame memory above 1080p | — |
 | `-y` | flag | Overwrite output silently | — |
+
+### Large x264 memory caps
+
+`EncodeOptions::resolution` (from `get_video_info`) selects the caps only when x264 is used and
+`width × height > 1920 × 1080`. The command adds `-threads 8` before `-i` and `-threads 12
+-rc-lookahead 8` after `-b:v`; 1080p and NVENC commands are byte-identical to before.
+
+Measured with the shipped FFmpeg 9.1 on 4-second 3840×2160 clips (peak job commit, wall time, VMAF):
+
+| Clip | Baseline | Large x264 | Result |
+|------|----------|------------|--------|
+| 4K30 H.264 | 3276.5–3278.8 MB, 3.24–3.60 s, VMAF 96.94 | 2180.7–2182.9 MB, final runs 3.20–3.45 s, VMAF 96.79 | −33.4% memory, −0.15 VMAF |
+| 4K60 H.264 | 3276.3–3279.0 MB, 5.83–6.40 s, VMAF 92.67 | 2180.5–2182.7 MB, final runs 6.22–6.40 s, VMAF 92.71 | −33.4% memory, +0.03 VMAF |
+| 4K30 HEVC 10-bit | 3571.7 MB, 4.51 s, VMAF 95.90 | 2391.5–2391.7 MB, 4.93–4.99 s, VMAF 95.84 | −33.0% memory, −0.06 VMAF |
+
+Under a 2500 MiB Job Object memory limit the baseline command failed to allocate (`exit -542398533`)
+for both H.264 and HEVC, while the capped command completed (peak 2182.6 MB and 2391.7 MB).
 
 ### Known limitation: NVENC overshoot on long low-bitrate clips
 

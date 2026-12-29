@@ -55,25 +55,33 @@ trim still frames (`-frames:v 1`), probes NVENC, remuxes small files, and encode
 
 ## Usage
 
-### Duration (`get_video_duration`)
+### Duration and resolution (`get_video_info`)
 
 ```text
 ffmpeg -hide_banner -i <input>
 ```
 
-FFmpeg exits 1 (no output given) and prints stream metadata to stderr. `parse_duration_line()` reads
-the first `Duration: HH:MM:SS.ss` (returns `None` for `N/A`); the tail of stderr is used as the error
-detail if no duration is found.
+FFmpeg exits 1 (no output given) and prints stream metadata to stderr. `get_video_info()` returns
+`VideoInfo { duration, resolution }`: `parse_duration_line()` reads the first
+`Duration: HH:MM:SS.ss` (returns `None` for `N/A`), and `parse_video_resolution()` reads the first
+`WIDTHxHEIGHT` token on a `Video:` stream line (ignoring codec tags such as `0x31637661`);
+`get_video_duration()` returns just the duration. The tail of stderr is used as the error detail if
+no duration is found.
 
 ### Encoding (x264 fallback)
 
 ```text
-ffmpeg -y [-ss START] -i <input> [-t DURATION]
-  -c:v libx264 -preset faster -b:v <video_kbps>k
+ffmpeg -y [-ss START] [-threads 8] -i <input> [-t DURATION]
+  -c:v libx264 -preset faster -b:v <video_kbps>k [-threads 12 -rc-lookahead 8]
   -fps_mode passthrough -pix_fmt yuv420p
   -c:a aac -b:a 128k
   <output>
 ```
+
+`-threads 8` before `-i` caps decoder threads and `-threads 12 -rc-lookahead 8` after `-b:v` caps
+x264 encoder threads and lookahead. Both are added only when the probed video is larger than
+1920×1080 and x264 is used; 1080p and NVENC commands are unchanged. On 4K clips these caps lower
+peak commit memory by about a third (see [[docs/reference/constants]]).
 
 ### Encoding (NVENC)
 

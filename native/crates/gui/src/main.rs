@@ -28,9 +28,10 @@ use borncompress_core::{
     CancelFlag, CoreError, EncodeJob, EncodeOptions, MAX_WARN_DURATION_SECONDS, RunOutcome,
     TrimRange, TrimVolume, UPDATE_REPO, UPDATED_ARG, copy_or_remux, default_output_path,
     detect_h264_encoder, env_flag, extract_frame, find_ffmpeg, format_count, format_duration,
-    free_output_path, get_video_duration, load_default_output_dir, load_save_beside_video,
-    load_trim_volume, may_start_update, remember_output_dir, remember_save_beside_video,
-    remember_trim_volume, remove_partial_output, same_file_path, should_copy_source,
+    free_output_path, get_video_duration, get_video_info, load_default_output_dir,
+    load_save_beside_video, load_trim_volume, may_start_update, remember_output_dir,
+    remember_save_beside_video, remember_trim_volume, remove_partial_output, same_file_path,
+    should_copy_source,
 };
 #[cfg(not(feature = "store"))]
 use borncompress_core::{
@@ -2257,8 +2258,8 @@ fn worker_job(
         return;
     }
 
-    let source_duration = match get_video_duration(&ffmpeg, &input) {
-        Ok(duration) if duration > 0.0 && duration.is_finite() => duration,
+    let video = match get_video_info(&ffmpeg, &input) {
+        Ok(info) if info.duration > 0.0 && info.duration.is_finite() => info,
         Ok(_) => {
             emit(WorkerEvent::Failed {
                 kind: FailKind::ReadVideo,
@@ -2274,6 +2275,7 @@ fn worker_job(
             return;
         }
     };
+    let source_duration = video.duration;
     let (clip_duration, effective_trim) = match trim {
         Some(range) => {
             let start = range.start.clamp(0.0, source_duration);
@@ -2303,6 +2305,7 @@ fn worker_job(
         duration: clip_duration,
         options: EncodeOptions {
             encoder,
+            resolution: video.resolution,
             ..EncodeOptions::default()
         },
         trim: effective_trim,

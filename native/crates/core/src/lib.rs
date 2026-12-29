@@ -31,6 +31,11 @@ pub const MIN_VIDEO_BITRATE_KBPS: f64 = 64.0;
 pub const MAX_WARN_DURATION_SECONDS: f64 = 300.0;
 /// Inputs at or below the output limit are copied/remuxed instead of re-encoded.
 pub const COPY_MAX_BYTES: u64 = MAX_OUTPUT_BYTES;
+/// x264 encodes above 1080p cap decoder/encoder threads and lookahead to bound frame memory.
+const LARGE_FRAME_PIXELS: u64 = 1920 * 1080;
+const LARGE_X264_DECODER_THREADS: &str = "8";
+const LARGE_X264_ENCODER_THREADS: &str = "12";
+const LARGE_X264_LOOKAHEAD: &str = "8";
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const MAX_DETAILS_BYTES: usize = 8 * 1024;
@@ -112,6 +117,8 @@ pub struct EncodeOptions {
     pub target_mb: f64,
     pub audio_kbps: u32,
     pub encoder: Encoder,
+    /// Input/output pixel dimensions when known from the ffmpeg probe.
+    pub resolution: Option<(u32, u32)>,
 }
 
 impl Default for EncodeOptions {
@@ -120,8 +127,16 @@ impl Default for EncodeOptions {
             target_mb: TARGET_FILESIZE_MB,
             audio_kbps: AUDIO_BITRATE_KBPS,
             encoder: Encoder::X264,
+            resolution: None,
         }
     }
+}
+
+fn is_large_x264(options: &EncodeOptions) -> bool {
+    options.encoder == Encoder::X264
+        && options.resolution.is_some_and(|(width, height)| {
+            u64::from(width) * u64::from(height) > LARGE_FRAME_PIXELS
+        })
 }
 
 #[derive(Clone, Debug)]
@@ -724,8 +739,15 @@ fn probe_binary(name: &str) -> Option<()> {
         .map(|_| ())
 }
 
-/// Reads the duration from `ffmpeg -i` output (`Duration: HH:MM:SS.cc`).
-pub fn get_video_duration(ffmpeg: &Path, input: &Path) -> Result<f64, CoreError> {
+/// Input metadata read from the single `ffmpeg -hide_banner -i` probe.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VideoInfo {
+    pub duration: f64,
+    pub resolution: Option<(u32, u32)>,
+}
+
+/// Reads the duration and video resolution from `ffmpeg -i` output.
+pub fn get_video_info(ffmpeg: &Path, input: &Path) -> Result<VideoInfo, CoreError> {
     let output = hidden_command(ffmpeg)
         .args(["-hide_banner", "-i"])
         .arg(input)
@@ -737,7 +759,10 @@ pub fn get_video_duration(ffmpeg: &Path, input: &Path) -> Result<f64, CoreError>
         && duration.is_finite()
         && duration > 0.0
     {
-        return Ok(duration);
+        return Ok(VideoInfo {
+            duration,
+            resolution: parse_video_resolution(&stderr),
+        });
     }
     let tail: String = stderr
         .trim()
@@ -749,6 +774,36 @@ pub fn get_video_duration(ffmpeg: &Path, input: &Path) -> Result<f64, CoreError>
         .rev()
         .collect();
     Err(CoreError::ProbeFailed(tail))
+}
+
+/// Reads the duration from `ffmpeg -i` output (`Duration: HH:MM:SS.cc`).
+pub fn get_video_duration(ffmpeg: &Path, input: &Path) -> Result<f64, CoreError> {
+    get_video_info(ffmpeg, input).map(|info| info.duration)
+}
+
+/// Parses the first video stream's `WIDTHxHEIGHT` from `ffmpeg -i` metadata.
+pub fn parse_video_resolution(text: &str) -> Option<(u32, u32)> {
+    for line in text.lines() {
+        if !line.contains("Video:") {
+            continue;
+        }
+        for token in line.split(|character: char| character.is_whitespace() || character == ',') {
+            let Some((width, height)) = token.split_once('x') else {
+                continue;
+            };
+            if !width.is_empty()
+                && !height.is_empty()
+                && width.bytes().all(|byte| byte.is_ascii_digit())
+                && height.bytes().all(|byte| byte.is_ascii_digit())
+                && let (Ok(width), Ok(height)) = (width.parse::<u32>(), height.parse::<u32>())
+                && width > 0
+                && height > 0
+            {
+                return Some((width, height));
+            }
+        }
+    }
+    None
 }
 
 /// Parses the first `Duration: HH:MM:SS.ss` line from FFmpeg metadata output.
@@ -873,6 +928,7 @@ pub fn build_ffmpeg_command(
         return Err(CoreError::TooLong);
     }
     let bitrate = format!("{}k", video_kbps.trunc() as i64);
+    let large_x264 = is_large_x264(options);
     let mut command: Vec<OsString> = Vec::new();
     command.push(ffmpeg.as_os_str().to_owned());
     command.push("-y".into());
@@ -880,6 +936,9 @@ pub fn build_ffmpeg_command(
         let start = format!("{:.3}", trim.start.max(0.0));
         command.push("-ss".into());
         command.push(start.into());
+    }
+    if large_x264 {
+        command.extend(["-threads", LARGE_X264_DECODER_THREADS].map(OsString::from));
     }
     command.push("-i".into());
     command.push(input.as_os_str().to_owned());
@@ -906,17 +965,30 @@ pub fn build_ffmpeg_command(
             ]
             .map(OsString::from),
         ),
-        Encoder::X264 => command.extend(
-            [
-                "-c:v",
-                "libx264",
-                "-preset",
-                "faster",
-                "-b:v",
-                bitrate.as_str(),
-            ]
-            .map(OsString::from),
-        ),
+        Encoder::X264 => {
+            command.extend(
+                [
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "faster",
+                    "-b:v",
+                    bitrate.as_str(),
+                ]
+                .map(OsString::from),
+            );
+            if large_x264 {
+                command.extend(
+                    [
+                        "-threads",
+                        LARGE_X264_ENCODER_THREADS,
+                        "-rc-lookahead",
+                        LARGE_X264_LOOKAHEAD,
+                    ]
+                    .map(OsString::from),
+                );
+            }
+        }
     }
     command.extend(["-fps_mode", "passthrough"].map(OsString::from));
     command.extend(["-pix_fmt", "yuv420p"].map(OsString::from));
@@ -1378,6 +1450,93 @@ mod tests {
         assert_eq!(command[fps_mode + 1], "passthrough");
         let pix_fmt = command.iter().position(|arg| arg == "-pix_fmt").unwrap();
         assert_eq!(command[pix_fmt + 1], "yuv420p");
+        assert!(!command.contains(&"-threads".to_string()));
+        assert!(!command.contains(&"-rc-lookahead".to_string()));
+    }
+
+    #[test]
+    fn build_command_large_x264_limits_threads_and_lookahead() {
+        let options = EncodeOptions {
+            resolution: Some((3840, 2160)),
+            ..EncodeOptions::default()
+        };
+        let plan = build_ffmpeg_command(
+            Path::new("ffmpeg"),
+            Path::new("in.mp4"),
+            Path::new("out.mp4"),
+            60.0,
+            &options,
+            None,
+        )
+        .unwrap();
+        let command: Vec<String> = plan
+            .command
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        let input = command.iter().position(|arg| arg == "-i").unwrap();
+        let threads: Vec<usize> = command
+            .iter()
+            .enumerate()
+            .filter_map(|(index, arg)| (arg == "-threads").then_some(index))
+            .collect();
+        assert_eq!(threads.len(), 2);
+        assert_eq!(command[threads[0] + 1], "8");
+        assert!(threads[0] < input);
+        assert_eq!(command[threads[1] + 1], "12");
+        assert!(threads[1] > input);
+        let lookahead = command
+            .iter()
+            .position(|arg| arg == "-rc-lookahead")
+            .unwrap();
+        assert_eq!(command[lookahead + 1], "8");
+        assert!(lookahead > input);
+        let preset = command.iter().position(|arg| arg == "-preset").unwrap();
+        assert_eq!(command[preset + 1], "faster");
+    }
+
+    #[test]
+    fn large_x264_limits_apply_only_above_1080p_x264() {
+        let command = |encoder: Encoder, resolution: Option<(u32, u32)>| {
+            build_ffmpeg_command(
+                Path::new("ffmpeg"),
+                Path::new("in.mp4"),
+                Path::new("out.mp4"),
+                60.0,
+                &EncodeOptions {
+                    encoder,
+                    resolution,
+                    ..EncodeOptions::default()
+                },
+                None,
+            )
+            .unwrap()
+            .command
+        };
+        let default_x264 = command(Encoder::X264, None);
+        let hd_x264 = command(Encoder::X264, Some((1920, 1080)));
+        let portrait_x264 = command(Encoder::X264, Some((1080, 1920)));
+        let qhd_x264 = command(Encoder::X264, Some((2560, 1440)));
+        let uhd_x264 = command(Encoder::X264, Some((3840, 2160)));
+        assert_eq!(hd_x264, default_x264);
+        assert_eq!(portrait_x264, default_x264);
+        assert_ne!(qhd_x264, default_x264);
+        assert_ne!(uhd_x264, default_x264);
+        let hd_nvenc = command(Encoder::Nvenc, Some((1920, 1080)));
+        let uhd_nvenc = command(Encoder::Nvenc, Some((3840, 2160)));
+        assert_eq!(uhd_nvenc, hd_nvenc);
+        assert_eq!(uhd_nvenc, command(Encoder::Nvenc, None));
+    }
+
+    #[test]
+    fn parses_video_resolution_from_ffmpeg_metadata() {
+        let h264 = "  Stream #0:0[0x1](und): Video: h264 (avc1 / 0x31637661), yuv420p(progressive), 3840x2160 [SAR 1:1 DAR 16:9], 78849 kb/s, 30 fps";
+        assert_eq!(parse_video_resolution(h264), Some((3840, 2160)));
+        let hevc = "  Stream #0:0(und): Video: hevc (Main 10), yuv420p10le(tv), 3840x2160, 33536 kb/s, 30 fps";
+        assert_eq!(parse_video_resolution(hevc), Some((3840, 2160)));
+        let audio = "  Stream #0:1(und): Audio: aac (LC), 44100 Hz, mono, fltp, 128 kb/s";
+        assert_eq!(parse_video_resolution(audio), None);
+        assert_eq!(parse_video_resolution(""), None);
     }
 
     #[test]
