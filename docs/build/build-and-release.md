@@ -457,21 +457,24 @@ When a bug is found in a version that is still in Store certification:
      `lean-ffmpeg-source`, `release-msi`, `release-latest-json` and `store-msix`. `store_submit`
      then stops on the existing pending submission (`publish-store.ps1` never deletes or replaces
      it), so `publish` does not run. `.github/workflows/release.yml` and
-     `.github/workflows/lean-ffmpeg.yml` set no `retention-days`, so the artifacts use
-     [GitHub Actions' default retention](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/remove-workflow-artifacts),
-     90 days for this public repository; finish the next two steps within that window.
+     `.github/workflows/lean-ffmpeg.yml` set no `retention-days`, so the artifacts stay
+     downloadable for [GitHub Actions' default retention](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/remove-workflow-artifacts),
+     90 days for this public repository. Re-running the run or its jobs is only allowed
+     [within 30 days of the run's start](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs).
    - Publish the GitHub release from those artifacts with the local `scripts\publish-release.ps1`
      example in **Store committed but the Store job reported failure** above, using this run's
      `RunId` and `Version`.
    - When the Store queue is free and the pending submission has cleared, rerun the failed job on
-     that same run (`gh run rerun <run-id> --failed`, or **Re-run failed jobs** in GitHub) before
-     the artifacts expire. `store_submit` downloads the saved `store-msix` and submits the same
-     version's MSIX to the Store. `publish` then reruns as a dependent job,
+     that same run within 30 days of the run's start (`gh run rerun <run-id> --failed`, or
+     **Re-run failed jobs** in GitHub). `store_submit` downloads the saved `store-msix` and submits
+     the same version's MSIX to the Store. `publish` then reruns as a dependent job,
      `scripts\publish-release.ps1` refuses the already published release
      (`Release <tag> is already published; refusing to modify a published release`), and the run
      shows red even though both channels now have the version. That red `publish` job is expected;
-     do not rerun or delete the published release. After the 90-day artifact retention window, the
-     run can no longer supply `store-msix` for that rerun.
+     do not rerun or delete the published release.
+   - If more than 30 days have passed since the run started, GitHub no longer allows a rerun.
+     Until the artifacts expire at 90 days, download `store-msix` from the run and upload that
+     MSIX to the Store by hand in Partner Center.
 
 ## Lean FFmpeg release and corresponding source
 
