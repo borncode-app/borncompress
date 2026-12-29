@@ -10,7 +10,7 @@ These rules are stable and must not be relaxed by task-level prompts.
 
 4. **UTF-8 encoding** - source files are UTF-8; identifiers, comments, and docs are English.
 
-5. **FFmpeg only** - never hardcode a specific FFmpeg path and do not depend on `ffprobe`. Use `borncompress_core::find_ffmpeg()` and handle `None` (GUI InfoBar, CLI message + exit 1).
+5. **FFmpeg only** - never hardcode a specific FFmpeg path and do not depend on `ffprobe`. Use `borncompress_core::find_ffmpeg()` and handle `None` (GUI InfoBar, CLI message + exit 1). The lean `ffmpeg.exe` is committed at the repo root; keep `tools/lean-ffmpeg/ffmpeg-pin.txt`, the matching corresponding-source asset and `installer/licenses` notices in sync, and never ship a new binary with an old source bundle (see `docs/integrations/ffmpeg.md`).
 
 6. **Windows target** - child processes use `CREATE_NO_WINDOW`; paths are `PathBuf`/`OsString` passed directly to `Command` (no lossy conversions for real arguments).
 

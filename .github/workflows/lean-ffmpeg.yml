@@ -1,17 +1,22 @@
 name: Lean FFmpeg
 
-# Reusable and manually dispatched cross-build of the lean ffmpeg.exe.
-# The release workflow calls this workflow and consumes its artifacts/output.
+# Manual cross-build of the lean ffmpeg.exe and corresponding-source bundle.
+# Run only when changing FFmpeg; releases use the committed binary and pinned source asset.
+#
+# To update FFmpeg (full details in docs/integrations/ffmpeg.md):
+#   1. Run this workflow manually on main and wait for both jobs to pass.
+#   2. Download the `lean-ffmpeg` (ffmpeg.exe) and `lean-ffmpeg-source`
+#      (BornCompress-FFmpeg-source.zip) artifacts from the run and record their SHA-256 hashes.
+#   3. Publish BornCompress-FFmpeg-source.zip as an asset named
+#      BornCompress-FFmpeg-source.zip on an immutable non-v* GitHub release (for example
+#      ffmpeg-9.1-<build>); this does not trigger the release workflow or replace an app release.
+#   4. Copy ffmpeg.exe to the repo root and update tools/lean-ffmpeg/ffmpeg-pin.txt
+#      (FFMPEG_SHA256, SOURCE_SHA256, SOURCE_URL). If the clean-build notice check changed files,
+#      include the regenerated notices from installer/licenses.
+#   5. Commit the binary, pin and notices together. scripts/check-release.ps1 rejects a commit
+#      whose ffmpeg.exe does not match the pin. Never ship a new binary with an old source bundle.
 on:
   workflow_dispatch:
-  workflow_call:
-    outputs:
-      ffmpeg_sha256:
-        description: SHA-256 of the built ffmpeg.exe
-        value: ${{ jobs.build.outputs.ffmpeg_sha256 }}
-      source_sha256:
-        description: SHA-256 of the corresponding-source bundle
-        value: ${{ jobs.build.outputs.source_sha256 }}
 
 permissions:
   contents: read
@@ -20,9 +25,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    outputs:
-      ffmpeg_sha256: ${{ steps.hash.outputs.ffmpeg_sha256 }}
-      source_sha256: ${{ steps.hash.outputs.source_sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -50,12 +52,6 @@ jobs:
             echo "::error::installer/licenses differs from make-notices.py output for this clean build"
             exit 1
           fi
-
-      - name: Compute artifact SHA-256
-        id: hash
-        run: |
-          echo "ffmpeg_sha256=$(sha256sum dist/lean/ffmpeg.exe | awk '{print $1}')" >> "$GITHUB_OUTPUT"
-          echo "source_sha256=$(sha256sum dist/BornCompress-FFmpeg-source.zip | awk '{print $1}')" >> "$GITHUB_OUTPUT"
 
       - name: Report artifacts
         run: |

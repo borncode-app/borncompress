@@ -13,13 +13,22 @@ trim still frames (`-frames:v 1`), probes NVENC, remuxes small files, and encode
 ## Context Snapshot
 
 - Required binary: one `ffmpeg.exe` from the lean GPL v2+ MinGW build (~19 MiB stripped), built by
-  `tools/lean-ffmpeg/`; not committed. Published `1.5.15` still contains the stock GPL v3 build;
-  1.6.0 is the first release shipping the lean binary.
-- Shipping (from 1.6.0): the reusable `Lean FFmpeg` workflow builds it; the release workflow
-  verifies its SHA-256 and the corresponding-source zip SHA-256, copies it to the repo root, then
-  `native/package.ps1` copies it into `dist\` for the MSI and Store MSIX, which both bundle
+  `tools/lean-ffmpeg/` and committed at the repo root (`19,942,912` bytes, SHA-256
+  `02ddaf7e5a589457275b546622d64f365b7f31607e762b08df86daf71b03cf2a` for v1.6.1). Published
+  `1.5.15` still contains the stock GPL v3 build; 1.6.0 was the first release shipping the lean
+  binary. Each FFmpeg change replaces the committed binary and adds about 19 MB to the repository.
+- Pinning: `tools/lean-ffmpeg/ffmpeg-pin.txt` stores the binary SHA-256 plus the matching
+  corresponding-source SHA-256 and immutable release asset URL (`v1.6.1` asset for the current
+  binary: SHA-256 `79878a8e3660f7a947de3d56ed5ebb56d0b4ae00a3cd999de2525ab5a34190d6`,
+  `124,437,919` bytes). `scripts/check-release.ps1` rejects a commit whose committed/staged
+  `ffmpeg.exe` blob does not match the pin.
+- Shipping (from 1.6.0): the manual `Lean FFmpeg` workflow builds new binaries when FFmpeg changes;
+  every release verifies the committed `ffmpeg.exe` against the pin, downloads and validates the
+  pinned corresponding-source asset before Store, then `native/package.ps1` copies that binary into
+  `dist\` for the MSI and Store MSIX. Both packages bundle
   `installer\licenses\FFMPEG-COPYING.GPLv2.txt` and `THIRD-PARTY-NOTICES.txt` (the Store package also
-  points at the release's `BornCompress-FFmpeg-source.zip`)
+  points at the release's `BornCompress-FFmpeg-source.zip`). The source bundle is uploaded next to
+  the MSI by the release `publish` job.
 - Discovery: `borncompress_core::find_ffmpeg` in `native/crates/core/src/lib.rs`
 - Commands: `build_ffmpeg_command`, `copy_or_remux`, `run_ffmpeg`, `extract_frame`
 
@@ -35,12 +44,11 @@ trim still frames (`-frames:v 1`), probes NVENC, remuxes small files, and encode
 
 ## Setup
 
-- Get the lean `ffmpeg.exe`:
-  - run the manually dispatched `Lean FFmpeg` GitHub Actions workflow and download the `lean-ffmpeg`
-    artifact (or build locally with Docker / rebuild from the corresponding-source zip below), or
-  - reuse an existing lean `dist\lean\ffmpeg.exe`
-- Put `ffmpeg.exe` in the repo root for local builds (`native\package.ps1` copies it to `dist\`), or
-  beside `BornCompress.exe`, or make it available on `PATH`
+- The lean `ffmpeg.exe` is already committed at the repo root; a fresh clone needs no extra FFmpeg
+  download for local builds (`native\package.ps1` copies it to `dist\`).
+- To change FFmpeg, use the manual `Lean FFmpeg` workflow and follow [Updating ffmpeg.exe](#updating-ffmpegexe)
+  below; never commit a new binary without its matching source asset, pin and notices.
+- The app finds `ffmpeg.exe` beside `BornCompress.exe` (installed by the MSI) or on `PATH`.
 
 ## Path Discovery
 
@@ -170,23 +178,21 @@ or timeout falls back to x264. Cached per FFmpeg path. Override: `BORNCOMPRESS_E
 
 `tools/lean-ffmpeg/` builds the standalone Windows x64 `ffmpeg.exe` with MinGW-w64 and static
 libraries. From 1.6.0 it is the GPL v2+ binary bundled in BornCompress releases; published
-`1.5.15` still contains the stock GPL v3 build and has no lean corresponding-source zip. The local
-candidate goes to `dist\lean\ffmpeg.exe` and no binary is committed. The release workflow downloads
-the `lean-ffmpeg` and `lean-ffmpeg-source` artifacts, verifies both the binary SHA-256 and the
-corresponding-source zip SHA-256 against the workflow outputs, and copies `ffmpeg.exe` to the repo
-root before packaging.
+`1.5.15` still contains the stock GPL v3 build and has no lean corresponding-source zip. The lean
+build output is `dist\lean\ffmpeg.exe`; the exact binary shipped in releases is committed at the
+repo root. Releases never build FFmpeg: the workflow verifies the committed `ffmpeg.exe` against
+`tools/lean-ffmpeg/ffmpeg-pin.txt`, downloads the pinned corresponding-source asset and verifies its
+SHA-256 and contents before Store submission, then stages and packages the committed binary.
 
 ### Workflow and artifacts
 
-`.github/workflows/lean-ffmpeg.yml` is both manually dispatchable (`workflow_dispatch`) and reusable
-(`workflow_call`, called by `release.yml` through the `lean_ffmpeg` job). It has `contents: read`
-permissions and exposes the `ffmpeg_sha256` and `source_sha256` outputs (the built
-`dist/lean/ffmpeg.exe` and `dist/BornCompress-FFmpeg-source.zip` hashes). The build job runs on
-Ubuntu, builds the pinned Docker image, runs `tools/lean-ffmpeg/make-source-bundle.py` (before the
-container build so the runner owns the cache/output directories), runs `build.sh` using those cached
-upstream archives, then runs `scan-notice-sources.py --check` and `make-notices.py` and fails if
-`installer/licenses` differs from the committed notices. It uploads two artifacts with
-`overwrite: true` and `if-no-files-found: error`:
+`.github/workflows/lean-ffmpeg.yml` is a manual `workflow_dispatch` workflow only (no `workflow_call`
+or outputs). It has `contents: read` permissions. The build job runs on Ubuntu, builds the pinned
+Docker image, runs `tools/lean-ffmpeg/make-source-bundle.py` (before the container build so the
+runner owns the cache/output directories), runs `build.sh` using those cached upstream archives,
+then runs `scan-notice-sources.py --check` and `make-notices.py` and fails if `installer/licenses`
+differs from the committed notices. It uploads two artifacts with `overwrite: true` and
+`if-no-files-found: error`:
 
 - `lean-ffmpeg` — `dist/lean/ffmpeg.exe`
 - `lean-ffmpeg-source` — `dist/BornCompress-FFmpeg-source.zip`
@@ -194,15 +200,48 @@ upstream archives, then runs `scan-notice-sources.py --check` and `make-notices.
 The Windows test job downloads `lean-ffmpeg` into `dist/lean` and runs
 `tools/lean-ffmpeg/smoke-test.ps1 -Ffmpeg dist/lean/ffmpeg.exe`. Build and test timeouts are 60 and
 15 minutes. The corresponding-source zip (built by `tools/lean-ffmpeg/make-source-bundle.py`, about
-119 MiB) contains `README.md`, `SHA256SUMS.txt`, all `tools/lean-ffmpeg/` build/notice files, both
-`installer/licenses/` notices, the five pinned upstream archives and eight pinned Debian snapshot
-source files; `verify-source-bundle.ps1` checks it before packaging in the release workflow.
+119 MiB) contains `README.md`, `SHA256SUMS.txt`, the `tools/lean-ffmpeg/` build/notice files
+(`THIRD-PARTY.md`, `smoke-test.ps1`, `verify-source-bundle.ps1` and the build/notice/scan scripts),
+both `installer/licenses/` notices, the five pinned upstream archives and eight pinned Debian
+snapshot source files. `verify-source-bundle.ps1` checks the downloaded asset in the release build
+job before `store_submit` and again in the `publish` job.
 
-**CI status:** GitHub Actions run `52409009121` passed the lean build, clean-build notice check,
-artifact handoff, Windows smoke test, workspace tests and MSI build. Still unproven on GitHub: the
-release `version` job and secret gate, `actions/attest` attestation, the Store steps and the
-draft-first release publishing; those need a real tag run. `workflow_dispatch` workflows only appear
-once the workflow file is on the default branch.
+### Updating ffmpeg.exe
+
+New binaries never ship with an old source bundle. Always publish and pin the matching source asset
+before committing a new binary, on any non-`v*` release tag so the release workflow does not start.
+The repository grows by roughly 19 MB for each FFmpeg change because the binary is versioned in
+Git.
+
+1. Run the manual **Lean FFmpeg** workflow on `main` (**Actions -> Lean FFmpeg -> Run workflow**)
+   and wait for both `build` and `test` to pass. The clean-build notice check fails if
+   `installer/licenses` would differ.
+2. Download both artifacts from that run: `lean-ffmpeg` (`ffmpeg.exe`) and `lean-ffmpeg-source`
+   (`BornCompress-FFmpeg-source.zip`). Record the SHA-256 of both files and verify the zip with
+   `pwsh tools/lean-ffmpeg/verify-source-bundle.ps1 -Path <zip>`.
+3. Publish the source zip as a GitHub release asset named `BornCompress-FFmpeg-source.zip` on a
+   new immutable tag that does not start with `v` (for example `ffmpeg-9.1-<build>`), e.g.
+   `gh release create ffmpeg-9.1-<build> <zip> --title "FFmpeg source <build>" --notes "..."`.
+   Wait for the asset to be publicly downloadable and verify its SHA-256. Do not replace an asset
+   already pinned by a shipped binary and do not use a `v*` tag (that triggers `release.yml`).
+4. Copy the downloaded `ffmpeg.exe` to the repo root, update
+   `tools/lean-ffmpeg/ffmpeg-pin.txt` (`FFMPEG_SHA256`, `SOURCE_SHA256`, `SOURCE_URL`), and include
+   any notice changes from the clean build (`scan-notice-sources.py` then `make-notices.py` if the
+   committed notices did not already match). Commit the binary, pin and notices together in one
+   commit. `scripts/check-release.ps1` (pre-commit hook) verifies the staged binary blob against
+   `FFMPEG_SHA256`.
+5. Release normally with the next `vX.Y.Z` tag. `release.yml` verifies the pin, downloads and
+   verifies the pinned source asset, smoke-tests the binary and builds both packages before Store
+   submission.
+
+**CI status:** GitHub Actions run `52409009121` passed the earlier lean workflow build, clean-build
+notice check, artifact handoff, Windows smoke test, workspace tests and MSI build. Tag run
+`52593908442` (`v1.6.1`) built the committed binary, passed every job including `version`,
+attestation, `store_submit` (first successful automatic Store submission, accepted on 2026-12-29
+UTC) and `publish`, and published the v1.6.1 source asset; that run used the previous reusable
+workflow. The current pin-based `release.yml` (no FFmpeg build job) has local validation only until
+the next tag run. `workflow_dispatch` workflows only appear once the workflow file is on the
+default branch.
 
 ### Local build and clean-clone notice regeneration
 

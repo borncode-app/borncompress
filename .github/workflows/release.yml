@@ -61,14 +61,8 @@ jobs:
             exit 1
           fi
 
-  lean_ffmpeg:
-    needs: version
-    permissions:
-      contents: read
-    uses: ./.github/workflows/lean-ffmpeg.yml
-
   build:
-    needs: [version, lean_ffmpeg]
+    needs: version
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:
@@ -80,50 +74,60 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-
-      - name: Download lean FFmpeg artifact
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: lean-ffmpeg
-          path: dist/lean
-
-      - name: Download corresponding-source artifact
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: lean-ffmpeg-source
-          path: corresponding-source
-
-      - name: Verify lean FFmpeg artifact
+      - name: Verify committed ffmpeg.exe against pin
         shell: pwsh
-        env:
-          EXPECTED_FFMPEG_SHA256: ${{ needs.lean_ffmpeg.outputs.ffmpeg_sha256 }}
         run: |
-          $expected = "$env:EXPECTED_FFMPEG_SHA256"
-          if ($expected -cnotmatch '^[0-9a-f]{64}$') { throw "Expected FFmpeg SHA-256 from lean workflow is not 64 lowercase hex characters: '$expected'" }
-          $ffmpeg = "dist\lean\ffmpeg.exe"
-          if (-not (Test-Path -LiteralPath $ffmpeg -PathType Leaf)) { throw "Missing downloaded lean ffmpeg.exe: $ffmpeg" }
+          $pin = @{}
+          foreach ($line in Get-Content -LiteralPath .\tools\lean-ffmpeg\ffmpeg-pin.txt) {
+            if ($line -match '^\s*([A-Z0-9_]+)=(.*)$') { $pin[$Matches[1]] = $Matches[2].Trim() }
+          }
+          $expected = $pin['FFMPEG_SHA256']
+          if ($expected -cnotmatch '^[0-9a-f]{64}$') { throw "FFMPEG_SHA256 pin is not 64 lowercase hex characters: '$expected'" }
+          $ffmpeg = '.\ffmpeg.exe'
+          if (-not (Test-Path -LiteralPath $ffmpeg -PathType Leaf)) { throw "Missing committed lean ffmpeg.exe: $ffmpeg" }
           $actual = (Get-FileHash -LiteralPath $ffmpeg -Algorithm SHA256).Hash.ToLowerInvariant()
           if (-not [string]::Equals($actual, $expected, [StringComparison]::OrdinalIgnoreCase)) {
-            throw "Downloaded ffmpeg.exe SHA-256 mismatch: expected $expected, got $actual"
+            throw "Committed ffmpeg.exe SHA-256 mismatch: expected $expected, got $actual"
           }
-          Copy-Item -LiteralPath $ffmpeg -Destination .\ffmpeg.exe -Force
 
-      - name: Verify corresponding-source bundle
+      - name: Download and verify corresponding-source bundle
         shell: pwsh
-        env:
-          EXPECTED_SOURCE_SHA256: ${{ needs.lean_ffmpeg.outputs.source_sha256 }}
         run: |
-          $expected = "$env:EXPECTED_SOURCE_SHA256"
-          if ($expected -cnotmatch '^[0-9a-f]{64}$') { throw "Expected source bundle SHA-256 from lean workflow is not 64 lowercase hex characters: '$expected'" }
-          $bundle = "corresponding-source\BornCompress-FFmpeg-source.zip"
-          if (-not (Test-Path -LiteralPath $bundle -PathType Leaf)) { throw "Missing corresponding-source bundle: $bundle" }
+          $pin = @{}
+          foreach ($line in Get-Content -LiteralPath .\tools\lean-ffmpeg\ffmpeg-pin.txt) {
+            if ($line -match '^\s*([A-Z0-9_]+)=(.*)$') { $pin[$Matches[1]] = $Matches[2].Trim() }
+          }
+          $expected = $pin['SOURCE_SHA256']
+          $url = $pin['SOURCE_URL']
+          if ($expected -cnotmatch '^[0-9a-f]{64}$') { throw "SOURCE_SHA256 pin is not 64 lowercase hex characters: '$expected'" }
+          if ($url -cnotmatch '^https://github\.com/borncode-app/borncompress/releases/download/[A-Za-z0-9._-]+/BornCompress-FFmpeg-source\.zip$') {
+            throw "SOURCE_URL pin is not a borncode-app/borncompress release asset URL: '$url'"
+          }
+          $bundle = 'corresponding-source\BornCompress-FFmpeg-source.zip'
+          New-Item -ItemType Directory -Path (Split-Path -Parent $bundle) -Force | Out-Null
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -Uri $url -OutFile $bundle -UseBasicParsing
+          if (-not (Test-Path -LiteralPath $bundle -PathType Leaf)) { throw "Missing downloaded corresponding-source bundle: $bundle" }
           $actual = (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash.ToLowerInvariant()
           if (-not [string]::Equals($actual, $expected, [StringComparison]::OrdinalIgnoreCase)) {
             throw "Downloaded BornCompress-FFmpeg-source.zip SHA-256 mismatch: expected $expected, got $actual"
           }
           & .\tools\lean-ffmpeg\verify-source-bundle.ps1 -Path $bundle
+
+      - name: Upload corresponding-source artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: corresponding-source
+          path: corresponding-source/BornCompress-FFmpeg-source.zip
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Smoke-test ffmpeg.exe
+        shell: pwsh
+        run: .\tools\lean-ffmpeg\smoke-test.ps1 -Ffmpeg .\ffmpeg.exe
 
       - name: Verify FFmpeg matches bundled notices
         shell: pwsh
@@ -267,7 +271,7 @@ jobs:
           .\scripts\publish-store.ps1 -ProductId $env:STORE_PRODUCT_ID -Package $package
 
   publish:
-    needs: [version, lean_ffmpeg, build, store_submit]
+    needs: [version, build, store_submit]
     runs-on: windows-latest
     timeout-minutes: 20
     permissions:
@@ -292,16 +296,18 @@ jobs:
       - name: Download corresponding-source artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: lean-ffmpeg-source
+          name: corresponding-source
           path: corresponding-source
 
       - name: Verify corresponding-source bundle
         shell: pwsh
-        env:
-          EXPECTED_SOURCE_SHA256: ${{ needs.lean_ffmpeg.outputs.source_sha256 }}
         run: |
-          $expected = "$env:EXPECTED_SOURCE_SHA256"
-          if ($expected -cnotmatch '^[0-9a-f]{64}$') { throw "Expected source bundle SHA-256 from lean workflow is not 64 lowercase hex characters: '$expected'" }
+          $pin = @{}
+          foreach ($line in Get-Content -LiteralPath .\tools\lean-ffmpeg\ffmpeg-pin.txt) {
+            if ($line -match '^\s*([A-Z0-9_]+)=(.*)$') { $pin[$Matches[1]] = $Matches[2].Trim() }
+          }
+          $expected = $pin['SOURCE_SHA256']
+          if ($expected -cnotmatch '^[0-9a-f]{64}$') { throw "SOURCE_SHA256 pin is not 64 lowercase hex characters: '$expected'" }
           $bundle = "corresponding-source\BornCompress-FFmpeg-source.zip"
           if (-not (Test-Path -LiteralPath $bundle -PathType Leaf)) { throw "Missing corresponding-source bundle: $bundle" }
           $actual = (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash.ToLowerInvariant()

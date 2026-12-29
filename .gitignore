@@ -19,7 +19,6 @@ installer/build.log
 # ===============================
 # Local binaries (not in git)
 # ===============================
-ffmpeg.exe
 ffprobe.exe
 
 # ===============================

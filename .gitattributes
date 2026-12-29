@@ -1,3 +1,6 @@
+# Keep the committed lean FFmpeg binary byte-identical on every checkout.
+ffmpeg.exe binary
+
 # Documentation and brand artwork do not count toward GitHub's language stats.
 *.md linguist-documentation
 docs/** linguist-documentation
@@ -11,3 +14,4 @@ tools/lean-ffmpeg/Dockerfile text eol=lf
 # Keep notice outputs and the scan manifest byte-identical on Windows checkouts.
 installer/licenses/*.txt text eol=lf
 tools/lean-ffmpeg/notice-sources.txt text eol=lf
+tools/lean-ffmpeg/ffmpeg-pin.txt text eol=lf

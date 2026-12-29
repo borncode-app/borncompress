@@ -3,9 +3,15 @@
 Facts below come from the pinned source archives downloaded by
 `tools/lean-ffmpeg/build.sh` and from the Debian packages installed in the pinned build container.
 From 1.6.0, the lean `ffmpeg.exe` is the GPL version 2 or later binary shipped with
-BornCompress releases (built by the reusable `Lean FFmpeg` workflow, checked again and bundled by the
-release workflow); it is not committed to this repository. Published `1.5.15` still contains the
-stock GPL v3 build and has no lean corresponding-source bundle.
+BornCompress releases. The exact binary shipped in v1.6.1 (`19,942,912` bytes, SHA-256
+`02ddaf7e5a589457275b546622d64f365b7f31607e762b08df86daf71b03cf2a`, built by tag run
+`52593908442`) is committed at the repository root; `tools/lean-ffmpeg/ffmpeg-pin.txt` pins it to
+its matching corresponding-source asset (`124,437,919` bytes, SHA-256
+`79878a8e3660f7a947de3d56ed5ebb56d0b4ae00a3cd999de2525ab5a34190d6`). The release workflow verifies
+that binary against the pin and downloads and validates the pinned source bundle before Store
+submission; it does not rebuild FFmpeg. Each FFmpeg change adds about 19 MB to the repository.
+Published `1.5.15` still contains the stock GPL v3 build and has no lean corresponding-source
+bundle.
 
 | Component | Version / commit | Source URL | SHA-256 of archive we use | License as stated in source |
 | --- | --- | --- | --- | --- |
@@ -22,11 +28,21 @@ binutils-mingw-w64-x86-64 `2.44-3+12+b1` (GNU ld 2.44), nasm `2.16.03-1` (NASM
 
 ## Pinned source archives and corresponding source
 
-`tools/lean-ffmpeg/make-source-bundle.py` builds `dist/BornCompress-FFmpeg-source.zip` (uploaded by the
-release workflow next to the MSI as `BornCompress-FFmpeg-source.zip`). It reuses or downloads the five
-upstream archives into `build/lean/`, downloads the eight Debian snapshot files into
-`build/lean/debian-sources/`, verifies every pinned SHA-256, and parses each `.dsc` `Checksums-Sha256`
-block to assert its archive hashes agree with the pins. A mismatch fails the bundle.
+`tools/lean-ffmpeg/make-source-bundle.py` builds `dist/BornCompress-FFmpeg-source.zip`; the manual
+`Lean FFmpeg` workflow uploads it as `lean-ffmpeg-source`. Its SHA-256 and public release asset URL
+are pinned in `tools/lean-ffmpeg/ffmpeg-pin.txt`; the release `build` job downloads and validates
+that pinned asset before `store_submit`, hands it to `publish` as the `corresponding-source`
+artifact, and `publish` uploads it next to the MSI as `BornCompress-FFmpeg-source.zip`. It reuses or
+downloads the five upstream archives into `build/lean/`, downloads the eight Debian snapshot files
+into `build/lean/debian-sources/`, verifies every pinned SHA-256, and parses each `.dsc`
+`Checksums-Sha256` block to assert its archive hashes agree with the pins. A mismatch fails the
+bundle.
+
+The update procedure is in `docs/integrations/ffmpeg.md` under **Updating ffmpeg.exe** and at the
+top of `.github/workflows/lean-ffmpeg.yml`: run the manual workflow, download both artifacts,
+publish the source zip on a dedicated non-`v*` GitHub release, then commit the new binary, updated
+`ffmpeg-pin.txt` and any regenerated notices together. Never ship a new binary with an old source
+bundle.
 
 The five upstream archives are pinned in `notice_common.py` and `build.sh`; the bundle names them:
 
@@ -55,8 +71,9 @@ every other entry), the `tools/lean-ffmpeg/` build/notice/scan/smoke-test/verifi
 `installer/licenses/FFMPEG-COPYING.GPLv2.txt`, `installer/licenses/THIRD-PARTY-NOTICES.txt`, the five
 upstream archives and the eight Debian files under `sources/`. Entries are sorted with fixed timestamps
 and written atomically. `make-source-bundle.py --verify <zip>` and
-`tools/lean-ffmpeg/verify-source-bundle.ps1 -Path <zip>` (run by the release workflow before packaging)
-check the exact entry list, non-empty entries, `SHA256SUMS.txt` coverage and every listed hash.
+`tools/lean-ffmpeg/verify-source-bundle.ps1 -Path <zip>` (run by the release workflow before Store
+submission and again before publishing) check the exact entry list, non-empty entries,
+`SHA256SUMS.txt` coverage and every listed hash.
 
 ## Resulting binary license
 

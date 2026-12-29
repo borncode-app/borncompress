@@ -1,0 +1,6 @@
+# Lean FFmpeg release pin. FFMPEG_SHA256 is the committed ffmpeg.exe; SOURCE_SHA256 and SOURCE_URL are its
+# matching corresponding-source release asset. Publish the source asset before changing the binary, and
+# keep the binary, this file and the notices in sync in one commit.
+FFMPEG_SHA256=02ddaf7e5a589457275b546622d64f365b7f31607e762b08df86daf71b03cf2a
+SOURCE_SHA256=79878a8e3660f7a947de3d56ed5ebb56d0b4ae00a3cd999de2525ab5a34190d6
+SOURCE_URL=https://github.com/borncode-app/borncompress/releases/download/v1.6.1/BornCompress-FFmpeg-source.zip

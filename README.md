@@ -253,9 +253,10 @@ VMAF is measured on the first 8 seconds. The lean build omits libvmaf, so scorin
 
 BornCompress is a native Windows 10 and 11 app built with Rust and WinUI 3.
 
-You need Rust 1.95+, MSVC Build Tools, the Windows SDK, and `ffmpeg.exe` in the repo root.
-See [FFmpeg Integration](docs/integrations/ffmpeg.md) for getting the lean `ffmpeg.exe` (run the
-Lean FFmpeg workflow and download the `lean-ffmpeg` artifact, or build it locally with Docker).
+You need Rust 1.95+, MSVC Build Tools, and the Windows SDK. The lean `ffmpeg.exe` is committed at
+the repo root for local builds (about 19 MB; each FFmpeg update adds roughly that much to the
+repository); see [FFmpeg Integration](docs/integrations/ffmpeg.md) for updating it with the manual
+Lean FFmpeg workflow and corresponding source.
 
 ```powershell
 cargo test --workspace --manifest-path native\Cargo.toml
@@ -280,9 +281,11 @@ powershell -ExecutionPolicy Bypass -File shell_extension\build_msix.ps1 -Install
    `release-notes/<version>.md` (used as the GitHub release notes).
 3. Push a matching tag, such as `v1.6.1`.
 
-The [release workflow](.github/workflows/release.yml) tests and builds both the GitHub installer and
-the Microsoft Store package from the same commit and FFmpeg binary, submits to the Store first, then
-publishes the installer with the `latest.json` file that the app's update check reads.
+The [release workflow](.github/workflows/release.yml) verifies the committed `ffmpeg.exe` against
+its pin, downloads and verifies the pinned corresponding-source asset, tests and builds both the
+GitHub installer and the Microsoft Store package from the same commit, submits to the Store first,
+then publishes the installer with the `latest.json` file that the app's update check reads and the
+source bundle.
 
 More detail is in the [documentation](docs/_index.md) and the [design guide](DESIGN.md).
 
