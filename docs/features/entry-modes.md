@@ -136,37 +136,48 @@ Trimming is **GUI-only** for now (no CLI trim flags). The CLI shows no dialogs o
   update API does not expose the target version. The banner is also shown on `Screen::Working`
   (with `Install update` disabled via `may_start_update`) so a Store update notice found around
   compression stays visible; the MSI/GitHub build is unchanged.
-- Compression and Store update install exclude each other across all instances. `Install update`
-  checks `may_start_update` (not `Screen::Working`), takes the crash-safe named kernel mutex
-  `Local\BornCompress.EncodeOrUpdate` on the UI thread, records the running version in
-  `%APPDATA%\BornCompress\settings.json` (`store_update_version`), then associates the window
+- Compression and Store update install coordinate across windows through
+  `%APPDATA%\BornCompress\activity.lock` using std file locks: every encoding window takes a shared
+  lock (`File::try_lock_shared`) and a Store install takes an exclusive lock (`File::try_lock`).
+  Closing the handle releases the lock, including after a crash, so two windows can compress at
+  the same time while an install excludes compression (and another install). If the lock file
+  cannot be opened, encoding continues without a lock and the Store install is refused.
+  `Install update` checks `may_start_update` (not `Screen::Working`), runs the pure
+  `store_flow(InstallRequested)` transition, takes the exclusive lock, records the running version
+  in `%APPDATA%\BornCompress\settings.json` (`store_update_version`), then associates the window
   through `IInitializeWithWindow`, registers `RegisterApplicationRestart("--updated",
   RESTART_NO_CRASH | RESTART_NO_HANG)` immediately before
   `RequestDownloadAndInstallStorePackageUpdatesAsync`, and calls it with the pending updates.
-  Windows shows the download and install permission dialogs. The operation stays accessible on the
-  UI side for the progress `Cancel` button (calling `operation.Cancel()`), with no fixed timeout
-  while Windows consent dialogs are open. Progress from
+  Windows shows the download and install permission dialogs. The operation stays accessible on
+  the UI side for the progress `Cancel` button (calling `operation.Cancel()`), with no fixed
+  timeout while Windows consent dialogs are open. If `Cancel()` fails, `Cancelling…` is reset and
+  the `Cancel` button is enabled again. Progress from
   `StorePackageUpdateStatus.PackageDownloadProgress` is clamped and rounded: `Downloading update…
   NN%` until `Deploying` or progress ≥ 0.8, then `Installing update… NN%`; both phases show a
   `Cancel` button (`Cancelling…` once pressed).
-- The encoding path takes the same mutex while `Screen::Working` (and reacquires it in
-  `ConfirmClosed` after the over-5-minute dialog is accepted): `Message::Compress` and `ConfirmClosed`
-  check `may_start_job`, the `Compress to ~19MB` button is disabled while a Store install is active,
-  and `ConfirmClosed` still disarms the close guard and clears the pending confirmation when blocked.
-  A second instance trying to encode while the first is installing (or installing while the first
-  encodes) gets the busy InfoBar `BornCompress is busy` / `Try again when the other window finishes.`.
-  The lock is released when encoding ends/cancels/fails, when the over-5-minute dialog replaces
-  `Screen::Working`, and when the Store install ends while not working; if the update finishes
-  while compression is still running, the lock stays held until encoding ends.
+- The encoding path takes the shared lock in `begin_job` (the only `may_start_job` guard for
+  starting compression; the `Compress to ~19MB` button is also disabled while a Store install is
+  active) and reacquires it in `ConfirmClosed` after the over-5-minute dialog is accepted. If the
+  shared lock is busy, the user gets the busy InfoBar; if the lock file cannot be opened, encoding
+  continues. The shared lock is released when encoding ends, cancels or fails, and when the
+  over-5-minute dialog replaces `Screen::Working`. When `ConfirmClosed` meets a busy lock, the
+  pending job is kept and the close guard is rearmed so the user can retry; no job is lost.
+- A second instance trying to encode while another installs, or trying to install while another
+  encodes, gets the busy message `BornCompress is busy` / `Try again when the other window
+  finishes.`. For `Install update` it appears in the update banner and the pending update is kept
+  so the user can retry; on the Trim screen, where there is no separate error area, the same busy
+  InfoBar appears inside the update banner. The exclusive install lock is released when the
+  install ends; the shared encoding lock stays for as long as that encoding runs.
 - Outcomes: `Completed` closes the window only when not `Screen::Working` (an update finishing
-  during compression lets the encode finish; the window stays open); if Windows closes the app to
-  install an update that needs a restart, it reopens the updated app with `--updated`. The Store
-  build shows `Updated to X.Y.Z` on `--updated` only when a recorded pre-update version exists and
-  differs from `APP_VERSION`; the MSI/GitHub build is unchanged. `Canceled` (including declining
-  either Windows consent dialog or pressing the progress `Cancel` button) unregisters restart and
-  clears the recorded version, returns to the `Update available` banner and keeps the pending
-  updates for a retry. Failures unregister restart and clear the recorded version, clear the
-  pending update, and show `Couldn't install the update` with type-specific copy: `LowBattery` →
+  during compression lets the encode finish; the window stays open). The Store build shows
+  `Updated to X.Y.Z` on any launch when a recorded pre-update version exists and differs from
+  `APP_VERSION`, then clears the record. If the recorded version matches the running version, no
+  message is shown and the stale record is cleared too (a later install records again). The
+  `--updated` argument is still accepted; the MSI/GitHub build is unchanged. `Canceled` (including
+  declining either Windows consent dialog or pressing the progress `Cancel` button) unregisters
+  restart and clears the recorded version, returns to the `Update available` banner and keeps the
+  pending updates for a retry. Failures unregister restart and clear the recorded version, clear
+  the pending update, and show `Couldn't install the update` with type-specific copy: `LowBattery` →
   `Charge the battery and try again.` (`Battery level is too low.`), `WiFiRecommended` → `Use Wi-Fi
   for this update.` (`Wi-Fi is recommended for this update.`), `WiFiRequired` → `Connect to Wi-Fi
   to install this update.` (`Wi-Fi is required to install this update.`), and `Other`/unknown →

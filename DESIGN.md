@@ -184,18 +184,28 @@ UI text never uses Comfortaa.
   available`; Store build shows `Update available` (the Store API does not expose a target version). Both
   use `Install update` + `Later`; while downloading `Downloading update… NN%` + progress bar. The Store
   progress banner switches to `Installing update… NN%` from `Deploying` or progress ≥ 0.8 and shows a
-  `Cancel` / `Cancelling…` button that calls `operation.Cancel()`; Store installs have no fixed timeout
-  during Windows consent dialogs. Failures show an InfoBar `Couldn't install the update` with
-  type-specific Store messages (`Charge the battery and try again.`, `Use Wi-Fi for this update.`,
-  `Connect to Wi-Fi to install this update.`, or `Check your connection, or update from the Microsoft
-  Store.` for other errors) and `Details` (state reason, plus `HRESULT 0x…` for other errors);
-  MSI uses `Check your connection, or download the installer from GitHub.`. Store compression is disabled
-  while an update install is active, and a cross-instance mutex shows `BornCompress is busy` when another
-  window is encoding or installing.
+  `Cancel` / `Cancelling…` button that calls `operation.Cancel()`; a failed cancel resets `Cancelling...`
+  so `Cancel` is enabled again, and Store installs have no fixed timeout during Windows consent dialogs.
+  Failures show an InfoBar `Couldn't install the update` with type-specific Store messages (`Charge the
+  battery and try again.`, `Use Wi-Fi for this update.`, `Connect to Wi-Fi to install this update.`, or
+  `Check your connection, or update from the Microsoft Store.` for other errors) and `Details` (state
+  reason, plus `HRESULT 0x…` for other errors); MSI uses `Check your connection, or download the
+  installer from GitHub.`. Store compression is disabled while an update install is active.
+  Compression and Store install coordinate across windows through `%APPDATA%\BornCompress\activity.lock`
+  using std file locks: every encoding window takes a shared lock (`File::try_lock_shared`) and a Store
+  install takes an exclusive lock (`File::try_lock`); closing the handle releases the lock, including
+  after a crash, so two windows can compress at the same time while an install excludes compression
+  (and another install). If the lock file cannot be opened, encoding continues without a lock and the
+  Store install is refused. A second instance trying to encode while another installs, or trying to
+  install while another encodes, gets `BornCompress is busy` / `Try again when the other window
+  finishes.`; for `Install update` it appears in the update banner and the pending update is kept so
+  the user can retry; on the Trim screen, where there is no separate error area, the same busy InfoBar
+  appears inside the update banner.
 - **After an update**: the app reopens with a closable success InfoBar `Updated to X.Y.Z` (MSI installer, or
-  Windows restarting the Store app with `--updated` when a recorded pre-update version exists and differs
-  from the running version), or the error InfoBar `Couldn't install the update`. Choosing a video clears
-  either one.
+  the Store build on any launch when a recorded pre-update version exists and differs from the running
+  version, then clears the record; if the recorded version matches the running version, no message is
+  shown and the stale record is cleared too), or the error InfoBar `Couldn't install the update`.
+  Choosing a video clears either one.
 
 ---
 

@@ -72,12 +72,12 @@
 | String | Context |
 | --- | --- |
 | `Version {version} is available` | Newer GitHub Release found (MSI build only) |
-| `Update available` | Microsoft Store update found (Store build only; no version because the Store API does not expose a target version); also shown on Working with `Install update` disabled |
+| `Update available` | Microsoft Store update found (Store build only; no version because the Store API does not expose a target version); also shown on Working with `Install update` disabled; a busy InfoBar appears inside the banner when an install is refused and the pending update is kept for retry |
 | `Install update` | Button; MSI build downloads MSI, verifies SHA-256, runs msiexec and closes; Store build requests download/install from Microsoft Store (Windows shows consent dialogs), closes on completion when not Working, and is disabled while Working in the Store build |
 | `Later` | Subtle button; dismisses until next launch |
 | `Downloading update… {percent}%` | MSI download progress; Store download progress before `Deploying` or progress ≥ 0.8 (`PackageDownloadProgress` 0–1) |
 | `Installing update… {percent}%` | Store progress from `Deploying` or progress ≥ 0.8 through completion |
-| `Cancel` / `Cancelling…` | Store progress banner button; calls `operation.Cancel()`, disabled while cancelling |
+| `Cancel` / `Cancelling…` | Store progress banner button; calls `operation.Cancel()`, disabled while cancelling; a failed cancel resets `Cancelling…` and re-enables `Cancel` |
 | `Couldn't install the update` | Error InfoBar title in both builds |
 | `Check your connection, or download the installer from GitHub.` | MSI build error InfoBar message |
 | `Check your connection, or update from the Microsoft Store.` | Store build error InfoBar message for `OtherError` or unknown states |
@@ -85,7 +85,7 @@
 | `Use Wi-Fi for this update.` | Store build error InfoBar message for `WiFiRecommended` |
 | `Connect to Wi-Fi to install this update.` | Store build error InfoBar message for `WiFiRequired` |
 | `Details` | Expander header for the raw error |
-| `Updated to {version}` | Success InfoBar after the MSI installer, or a Store app restarted with `--updated` when a recorded pre-update version exists and differs from `APP_VERSION` |
+| `Updated to {version}` | Success InfoBar after the MSI installer, or on any Store launch when a recorded pre-update version exists and differs from `APP_VERSION` (the record is then cleared; no message and the stale record is cleared when it matches) |
 | `Try again, or download the installer from GitHub.` | MSI build error InfoBar after setup failed or permission was refused |
 | `Windows Installer error {code}` | `Details` of that MSI failure |
 | `Battery level is too low.` | Store `Details` when the update state is `ErrorLowBattery` |
@@ -93,7 +93,7 @@
 | `Wi-Fi is required to install this update.` | Store `Details` when the update state is `ErrorWiFiRequired` |
 | `The Microsoft Store couldn't install the update.` | Store `Details` for `OtherError` or an unknown state when no HRESULT is known |
 | `The Microsoft Store couldn't install the update. HRESULT 0x{code}.` | Store `Details` for a generic Store/request error with an HRESULT |
-| `BornCompress is busy` / `Try again when the other window finishes.` | Error InfoBar title/message when the cross-instance encode/update mutex is already held |
+| `BornCompress is busy` / `Try again when the other window finishes.` | Error InfoBar title/message when another window holds the conflicting shared/exclusive `activity.lock` file lock; for `Install update` it appears in the update banner (also on Trim) and the pending update is kept for retry |
 
 ## Errors (`InfoBar` title / message; raw details under `Details`)
 

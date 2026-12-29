@@ -18,15 +18,17 @@ is verified manually (see Manual Checks), not in unit tests.
 
 ## Context Snapshot
 
-- **57 tests**: 34 core unit + 12 core integration + 8 GUI unit + 3 CLI argument tests
+- **58 tests**: 35 core unit + 12 core integration + 8 GUI unit + 3 CLI argument tests
 - Core unit tests: `native/crates/core/src/lib.rs`, `native/crates/core/src/update.rs`
 - Core integration tests: `native/crates/core/tests/runner.rs` with `tests/bin/fake_ffmpeg.rs`
 - Update tests spin up a `TcpListener` on `127.0.0.1` and exercise WinHTTP check/download/SHA-256;
   Store tests cover every `StorePackageUpdateState` including unknown raw values, progress
   clamping/rounding and the `Deploying`/≥0.8 installing phase switch, failure copy and HRESULT
   details, the pure `store_flow` transitions (install while compressing, cancel then retry, late
-  progress after completion, completion while working), `may_start_update`/`may_start_job`, and the
-  settings `store_update_version` record/compare/clear API
+  progress after completion, completion while working), `may_start_update`/`may_start_job`, the
+  shared/exclusive `activity.lock` file lock (two shared holders, exclusive conflicts in both
+  directions, release on drop, unavailable path), and reading/clearing the recorded
+  `store_update_version` setting
 - GUI, MSI, the Store API flow and the shell extension are verified manually (screenshots, UI
   Automation, msiexec, a packaged Store update)
 
@@ -57,7 +59,7 @@ cargo clippy --workspace --all-targets --features store --manifest-path native\C
 native/crates/core/src/lib.rs            # unit tests: bitrate, commands, trim, duration/progress, copy, cleanup
 native/crates/core/src/update.rs         # version/manifest parsing, local WinHTTP check + download, Store state/finish/progress/failure/flow/guard tests
 native/crates/gui/src/main.rs            # startup args, explorer args; store feature gates Store update messages/flow
-native/crates/gui/src/store_update.rs    # Store-only UI-thread check/request/cancel, mutex ActivityLock, restart registration; debug simulation
+native/crates/gui/src/store_update.rs    # Store-only UI-thread check/request/cancel, restart registration; debug simulation
 native/crates/core/tests/cases.jsonl     # 43 recorded parse_ffmpeg_time cases
 native/crates/core/tests/runner.rs       # integration tests with fake-ffmpeg
 native/crates/core/tests/bin/fake_ffmpeg.rs
@@ -82,7 +84,7 @@ Behaviour comes from the input file content (parallel-safe, no env vars):
 | Area | Tests |
 |------|-------|
 | Bitrate formula / ranges / formatting | `bitrate_matches_python_examples`, `bitrate_ranges_by_duration`, `formats_durations` |
-| Target / output name / settings | `existing_outputs_get_the_next_free_number`, `target_and_output_name` (17.5 target, 19 MB output and copy limit, `_compressed_19mb.mp4`), `settings_remember_output_dir_and_fallback` (saved folder, missing folder fallback, bad JSON), `settings_keep_volume_and_output_dir_together`, `saving_beside_the_video_keeps_the_remembered_folder`, `settings_remember_pending_store_update_version`, `trim_volume_levels_and_mute` |
+| Target / output name / settings / activity lock | `existing_outputs_get_the_next_free_number`, `target_and_output_name` (17.5 target, 19 MB output and copy limit, `_compressed_19mb.mp4`), `activity_lock_shares_encoders_and_excludes_updates` (two shared locks succeed, exclusive refused while shared held, shared refused while exclusive held, released on drop, unavailable path), `settings_remember_output_dir_and_fallback` (saved folder, missing folder fallback, bad JSON), `settings_keep_volume_and_output_dir_together`, `saving_beside_the_video_keeps_the_remembered_folder`, `settings_remember_pending_store_update_version` (take clears the record and keeps other settings), `trim_volume_levels_and_mute` |
 | GUI helpers | `explorer_select_argument_quotes_only_the_path` (`Show in folder` raw argument for spaced and Thai paths), `drop_files_holds_one_wide_path` (clipboard file list) |
 | Progress parser (43 cases) | `parses_progress_times`, `string_cases_match_the_python_recording` |
 | Duration parsing / ffmpeg-only probe | `parses_ffmpeg_duration_lines`, `video_duration_reads_ffmpeg_output` |
@@ -133,11 +135,18 @@ Run `dist\BornCompress.exe` after `.\native\package.ps1`:
       with `BORNCOMPRESS_STORE_UPDATE_SIMULATE=1`; the banner shows `Update available` with no version and
       `Install update` / `Later`; `Install update` shows `Downloading update. NN%` then
       `Installing update. NN%` (from `Deploying` or progress ≥ 0.8) with `Cancel`/`Cancelling...`, and
-      Cancel returns to the banner; `Later` hides it until restart; on `Screen::Working` the banner stays
-      visible with `Install update` disabled and a simulated install cannot start while compressing;
-      `BORNCOMPRESS_STORE_UPDATE_SIMULATE=error` shows `Couldn't install the update` with `Details`
-      including `HRESULT 0x80070005`; `installing` holds `Installing update. NN%` until Cancel. The release
-      Store exe must not contain the simulate env vars or forbidden updater strings.
+      Cancel returns to the banner; a failed `Cancel()` resets `Cancelling...` and re-enables Cancel;
+      `Later` hides it until restart; on `Screen::Working` the banner stays visible with `Install update`
+      disabled and a simulated install cannot start while compressing; `BORNCOMPRESS_STORE_UPDATE_SIMULATE=error`
+      shows `Couldn't install the update` with `Details` including `HRESULT 0x80070005`; `installing` holds
+      `Installing update. NN%` until Cancel. Two Store windows can compress at the same time through shared
+      `%APPDATA%\BornCompress\activity.lock` file locks; one compressing while another tries to install is
+      refused with `BornCompress is busy` in the update banner (including on Trim, keeping the pending
+      update for retry after the encode ends); one installing while another tries to compress is refused
+      with the busy InfoBar; an over-5-minute confirmation blocked by a busy lock keeps its pending job so
+      retry works. The release Store exe must not contain the simulate env vars or forbidden updater strings
+      (`test-store.ps1` scans every list entry in UTF-8 and UTF-16; updater strings are present in the MSI
+      build's exe and simulation strings in the debug Store build's exe).
 - [ ] Store package-identity probe (read-only, never call the install request): run a throwaway probe under
       the installed package identity with `Invoke-CommandInDesktopPackage -AppId CompressVideo
       -PreventBreakaway` (without `-PreventBreakaway` the child has no package identity and
@@ -149,19 +158,22 @@ Run `dist\BornCompress.exe` after `.\native\package.ps1`:
       Store version): install the signed package, confirm no banner when offline/no update and no crash;
       with the newer version available, launch shows `Update available`; `Install update` shows Windows
       download/install consent, `Downloading update. NN%` then `Installing update. NN%`, and `Cancel`
-      calls `operation.Cancel()` with no timeout while consent dialogs are open; declining or cancelling
-      returns to the banner; completing closes the app unless compressing, and Windows reopens the updated
-      package with `Updated to X.Y.Z` only when the recorded pre-update version exists and differs
-      (Microsoft restarts an app registered for restart only if it ran at least 60 seconds; if Windows
-      does not restart, the next launch is the updated version); low-battery/Wi-Fi/other failures show
-      type-specific copy with `Details` and an `HRESULT` for other errors; a second instance trying to
-      compress during install (or install during compression) gets `BornCompress is busy`. Also verify
-      the Store check is silent with no package identity (unpackaged debug build without the simulate
-      env var) and that the Store package still lists only the `runFullTrust` capability.
-- [ ] Store release builds: verify the Store exe has no GitHub update URLs (`latest.json`,
-      `api.github.com/repos/.../releases`), `msiexec`, updater helper names, `--update-failed` or
-      simulation env vars (UTF-8 and UTF-16; `installer\test-store.ps1` scans the packaged exe), and the
-      MSI exe has no Store API/`RegisterApplicationRestart`/debug-simulate strings; see
+      calls `operation.Cancel()` with no timeout while consent dialogs are open; a failed `Cancel()`
+      resets `Cancelling...`; declining or cancelling returns to the banner; completing closes the app
+      unless compressing, and `Updated to X.Y.Z` appears on any launch when the recorded pre-update
+      version exists and differs (also when Windows does not restart the app itself), then clears the
+      record; no message and the stale record is cleared when the recorded version matches (Microsoft
+      restarts an app registered for restart only if it ran at least 60 seconds); low-battery/Wi-Fi/other
+      failures show type-specific copy with `Details` and an `HRESULT` for other errors; two windows can
+      compress together, and a second instance trying to compress during install (or install during
+      compression) gets `BornCompress is busy` (in the update banner on Trim) while keeping its pending
+      update/job for retry. Also verify the Store check is silent with no package identity (unpackaged
+      debug build without the simulate env var) and that the Store package still lists only the
+      `runFullTrust` capability.
+- [ ] Store release builds: verify the Store exe has no GitHub update strings (`latest.json`,
+      `api.github.com/repos/`), `msiexec`, updater helper names, `--update-failed` or simulation env
+      vars (UTF-8 and UTF-16; `installer\test-store.ps1` scans the packaged exe), and the MSI exe has no
+      Store API/`RegisterApplicationRestart`/debug-simulate strings; see
       `docs\build\build-and-release.md`.
 - [ ] MSI: run elevated (`msiexec /i installer\out\BornCompress-Setup.msi /passive` and accept UAC)
       installs 49 files to `C:\Program Files\BornCompress`, Public Desktop + All Users Start Menu

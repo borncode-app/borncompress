@@ -21,9 +21,9 @@ size, quality, or prompts for both the GUI and the CLI.
   the installing state until Cancel; legacy `BORNCODE_STORE_UPDATE_SIMULATE`), legacy
   `BORNCODE_ENCODER` still accepted
 - Store update check timeout is 10 seconds (`CHECK_TIMEOUT` in `native/crates/gui/src/store_update.rs`); Store install has no fixed timeout while Windows consent dialogs are open
-- Cross-instance encode/update mutex name: `Local\BornCompress.EncodeOrUpdate` (crash-safe kernel mutex acquired on the UI thread)
+- Cross-instance activity lock: `%APPDATA%\BornCompress\activity.lock`, a std file lock where encoders take a shared lock (`try_lock_shared`) and a Store install takes an exclusive lock (`try_lock`); closing the handle releases it, including after a crash; if the file cannot be opened encoding continues and install is refused
 - CLI flags: `--yes`, `--help`, `--version`
-- GUI settings: `%APPDATA%\BornCompress\settings.json` remembers the last Save-to folder (`default_output_dir`), whether to save next to the video instead (`save_beside_video`) and the Trim preview volume (`trim_volume` 0-100, default 100; `trim_muted`); it also caches the repository star count for 6 hours (`github_stars`, `github_stars_checked`) and, in the Store build only, records the pre-update version (`store_update_version`) before a Store update install
+- GUI settings: `%APPDATA%\BornCompress\settings.json` remembers the last Save-to folder (`default_output_dir`), whether to save next to the video instead (`save_beside_video`) and the Trim preview volume (`trim_volume` 0-100, default 100; `trim_muted`); it also caches the repository star count for 6 hours (`github_stars`, `github_stars_checked`) and, in the Store build only, records the pre-update version (`store_update_version`) before a Store update install (cleared after the `Updated to` notice or when the recorded version matches the running version)
 
 ## When to Read This
 

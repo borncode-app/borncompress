@@ -112,10 +112,12 @@ native/
   silent in release and debug-logged only in debug builds. Available updates set
   `StoreUpdate` (context + updates) and `UpdateState::StoreAvailable` (`Update available`, no
   version because the API does not provide a target version). `InstallUpdate` checks
-  `may_start_update`, runs `store_flow(InstallRequested)` and takes
-  `Local\BornCompress.EncodeOrUpdate` (the same named kernel mutex compression holds) on the UI
-  thread. `context.run_window` then runs on the UI thread: `IInitializeWithWindow`, records
-  `store_update_version` in settings, calls
+  `may_start_update`, runs `store_flow(InstallRequested)` and takes an exclusive std file lock on
+  `%APPDATA%\BornCompress\activity.lock`; encoding takes a shared lock on the same file, so two
+  windows compress at once while an install excludes compression and another install. Closing the
+  handle releases the lock, including after a crash; if the file cannot be opened, encoding
+  continues and install is refused. `context.run_window` then runs on the UI thread:
+  `IInitializeWithWindow`, records `store_update_version` in settings, calls
   `RegisterApplicationRestart("--updated", RESTART_NO_CRASH | RESTART_NO_HANG)` immediately before
   building an `IIterable<StorePackageUpdate>` and calling
   `RequestDownloadAndInstallStorePackageUpdatesAsync`, attaching progress and completion handlers.
@@ -126,15 +128,19 @@ native/
   through `StoreUpdateState::progress` into `StoreUpdateProgress` (`Downloading update…` until
   `Deploying` or ≥0.8, then `Installing update…`). The progress banner and `Cancel` button appear
   on idle/done/Trim/Working; the Store `Update available` banner stays on Working with
-  `Install update` disabled. `Completed` closes only when not Working (Windows restarts the app
-  with `--updated` when an update requires it; `--updated` shows `Updated to X.Y.Z` only when the
-  recorded version exists and differs from `APP_VERSION`); `Canceled` unregisters restart/clears
-  the recorded version and returns to `StoreAvailable`; failure states unregister/clear, show
-  per-state messages and HRESULT in `Details` for other errors, and clear the pending update.
-  Compression is blocked while installing (`may_start_job`, disabled button, Compress and
-  ConfirmClosed guards) and the mutex produces the busy InfoBar for another instance.
-  GitHub update check/download/msiexec, `StarsLoaded`/star requests and `--update-failed` are
-  cfg-gated out of this build; Store modules/features are cfg-gated out of the MSI build.
+  `Install update` disabled. `Completed` closes only when not Working. The Store build shows
+  `Updated to X.Y.Z` on any launch when the recorded pre-update version exists and differs from
+  `APP_VERSION`, then clears the record; a matching version shows no message and clears the stale
+  record too. `--updated` is still accepted. `Canceled` unregisters restart/clears the recorded
+  version and returns to `StoreAvailable`; failure states unregister/clear, show per-state messages
+  and HRESULT in `Details` for other errors, and clear the pending update. If `Cancel()` fails,
+  `Cancelling...` is reset and Cancel is enabled again. Compression is blocked while installing
+  (`may_start_job` in `begin_job` and `ConfirmClosed`, disabled button); a conflicting shared or
+  exclusive file lock produces the busy InfoBar, with the pending update kept and shown in the
+  update banner on Trim. If the over-5-minute confirmation meets a busy lock, the pending job is
+  kept and the close guard is rearmed so retry works. GitHub update check/download/msiexec,
+  `StarsLoaded`/star requests and `--update-failed` are cfg-gated out of this build; Store
+  modules/features are cfg-gated out of the MSI build.
 - **Cancellation**: `CancelFlag` is an `Arc<AtomicBool>` watched by a helper thread in `run_ffmpeg`;
   it kills the child and the worker removes the partial output before emitting `Cancelled`.
 - **Close with the dialog open**: WinUI crashes if the window closes while a `ContentDialog` is open.
@@ -161,10 +167,10 @@ native/
 
 | File | Role |
 | --- | --- |
-| `native/crates/core/src/lib.rs` | Compression rules, trim args, FFmpeg runner, duration/progress parser, frame extraction |
+| `native/crates/core/src/lib.rs` | Compression rules, trim args, FFmpeg runner, duration/progress parser, frame extraction, settings and `ActivityLock` shared/exclusive file lock |
 | `native/crates/core/src/update.rs` | GitHub release check, manifest parsing, WinHTTP download, SHA-256, install; pure Store state/finish/progress, `store_flow`, `may_start_update` and `may_start_job` helpers |
 | `native/crates/gui/src/main.rs` | WinUI 3 window, states, trim UI, shared update banner, pickers, drag-drop |
-| `native/crates/gui/src/store_update.rs` | Store-build-only UI-thread check/request, progress/cancel, mutex `ActivityLock`, restart registration, debug simulation |
+| `native/crates/gui/src/store_update.rs` | Store-build-only UI-thread check/request, progress/cancel, restart registration, debug simulation |
 | `native/crates/gui/build.rs` | Stages runtime, embeds BornCompress icon/version resource |
 | `native/crates/cli/src/main.rs` | `BornCompress-cli.exe` |
 | `native/package.ps1` | Build and stage `dist\` (39 files; FFmpeg payload) |
