@@ -28,6 +28,21 @@ function Get-ZipEntrySha256 {
     }
 }
 
+function Get-ZipEntryBytes {
+    param($Archive, [string]$Name)
+    $entry = $Archive.GetEntry($Name)
+    if ($null -eq $entry -or $entry.Length -le 0) { throw "Missing $Name" }
+    $stream = $entry.Open()
+    $memory = [IO.MemoryStream]::new()
+    try {
+        $stream.CopyTo($memory)
+        return $memory.ToArray()
+    } finally {
+        $memory.Dispose()
+        $stream.Dispose()
+    }
+}
+
 $repoRoot = Split-Path $PSScriptRoot -Parent
 $cargo = Get-Content (Join-Path $repoRoot 'native\Cargo.toml') -Raw
 $versionMatch = [regex]::Match($cargo, '(?ms)\[workspace\.package\].*?version\s*=\s*"([^"]+)"')
@@ -37,6 +52,17 @@ if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Workspace version must look l
 $expectedVersion = "$version.0"
 $licenseFiles = @('FFMPEG-COPYING.GPLv2.txt', 'THIRD-PARTY-NOTICES.txt')
 $licenseDir = Join-Path $PSScriptRoot 'licenses'
+$forbiddenStoreStrings = @(
+    'latest.json',
+    'api.github.com/repos/borncode-app/borncompress/releases',
+    'msiexec',
+    'BornCompress-update',
+    'BornCompressUpdate',
+    'BornCompress-Setup.msi',
+    '--update-failed',
+    'BORNCOMPRESS_STORE_UPDATE_SIMULATE',
+    'BORNCODE_STORE_UPDATE_SIMULATE'
+)
 $tempDir = Join-Path ([IO.Path]::GetTempPath()) ("borncompress-store-test-" + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
 try {
@@ -75,6 +101,20 @@ try {
         }
         if ($zip.Entries.FullName -match '\.(pfx|cer|msi|ps1)$') { throw 'Unexpected installer files' }
         if ($zip.Entries.FullName -match '(^|/)GPL-3\.0\.txt$') { throw 'Unexpected GPL-3.0.txt; the Store package ships the lean GPL v2+ notices' }
+
+        $exeBytes = Get-ZipEntryBytes -Archive $zip -Name 'BornCompress.exe'
+        $latin1 = [Text.Encoding]::GetEncoding(28591)
+        $exeText = $latin1.GetString($exeBytes)
+        foreach ($forbidden in $forbiddenStoreStrings) {
+            $asciiIndex = $exeText.IndexOf($forbidden, [StringComparison]::Ordinal)
+            $utf16Bytes = [Text.Encoding]::Unicode.GetBytes($forbidden)
+            $utf16Text = $latin1.GetString($utf16Bytes)
+            $utf16Index = $exeText.IndexOf($utf16Text, [StringComparison]::Ordinal)
+            if ($asciiIndex -ge 0 -or $utf16Index -ge 0) {
+                $encoding = if ($asciiIndex -ge 0) { 'UTF-8/ASCII' } else { 'UTF-16' }
+                throw "Store package BornCompress.exe contains forbidden updater or simulation string '$forbidden' ($encoding)"
+            }
+        }
 
         foreach ($name in $licenseFiles) {
             $repoNotice = Join-Path $licenseDir $name

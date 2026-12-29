@@ -52,6 +52,15 @@ jobs:
           if ($match.Groups[1].Value -ne $version) { throw "Tag $tag does not match native/Cargo.toml version $($match.Groups[1].Value)" }
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
+      - name: Check release notes exist
+        shell: bash
+        run: |
+          notes="release-notes/${{ steps.check.outputs.version }}.md"
+          if [ ! -s "$notes" ] || ! grep -q '[^[:space:]]' "$notes"; then
+            echo "::error::Missing or empty release notes: $notes"
+            exit 1
+          fi
+
   lean_ffmpeg:
     needs: version
     permissions:
@@ -140,7 +149,11 @@ jobs:
 
       - name: Test
         shell: pwsh
-        run: cargo test --workspace --manifest-path native\Cargo.toml
+        run: |
+          cargo test --workspace --manifest-path native\Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw "cargo test failed with exit code $LASTEXITCODE" }
+          cargo test --workspace --features store --manifest-path native\Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw "cargo test --features store failed with exit code $LASTEXITCODE" }
 
       - name: Stage app
         shell: pwsh
@@ -313,7 +326,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "${{ github.ref_name }}"
-          $notes = "BornCompress is MIT licensed. BornCompress includes FFmpeg as a separate program under the GNU General Public License."
+          $notesPath = Join-Path "release-notes" "$env:VERSION.md"
+          if (-not (Test-Path -LiteralPath $notesPath -PathType Leaf)) { throw "Missing release notes: $notesPath" }
+          $notes = Get-Content -LiteralPath $notesPath -Raw
+          if ([string]::IsNullOrWhiteSpace($notes)) { throw "Release notes are empty: $notesPath" }
           $assets = @(
             "installer\out\BornCompress-Setup.msi",
             "installer\out\latest.json",
