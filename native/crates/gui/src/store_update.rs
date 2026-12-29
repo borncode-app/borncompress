@@ -26,11 +26,10 @@ use windows::Foundation::{
 use windows::Services::Store::{
     StoreContext, StorePackageUpdate, StorePackageUpdateResult, StorePackageUpdateStatus,
 };
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, WAIT_ABANDONED, WAIT_OBJECT_0};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Recovery::{
     RESTART_NO_CRASH, RESTART_NO_HANG, RegisterApplicationRestart, UnregisterApplicationRestart,
 };
-use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
 use windows::Win32::UI::Shell::IInitializeWithWindow;
 use windows::core::{Interface, PCWSTR};
 use windows_reactor::ComponentCompletion;
@@ -38,7 +37,6 @@ use windows_reactor::ComponentCompletion;
 use crate::Message;
 
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
-const ACTIVITY_MUTEX: &str = "Local\\BornCompress.EncodeOrUpdate";
 #[cfg(debug_assertions)]
 const SIMULATE_ENV: &str = "BORNCOMPRESS_STORE_UPDATE_SIMULATE";
 #[cfg(debug_assertions)]
@@ -54,36 +52,6 @@ macro_rules! debug_log {
 #[cfg(not(debug_assertions))]
 macro_rules! debug_log {
     ($($arg:tt)*) => {};
-}
-
-/// Cross-instance guard shared with other Store-build windows (compression or Store install).
-pub struct ActivityLock {
-    handle: HANDLE,
-}
-
-impl ActivityLock {
-    pub fn acquire() -> Option<Self> {
-        let name: Vec<u16> = ACTIVITY_MUTEX.encode_utf16().chain(Some(0)).collect();
-        let handle = unsafe { CreateMutexW(None, false, PCWSTR::from_raw(name.as_ptr())) }.ok()?;
-        let wait = unsafe { WaitForSingleObject(handle, 0) };
-        if wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED {
-            Some(Self { handle })
-        } else {
-            unsafe {
-                let _ = CloseHandle(handle);
-            }
-            None
-        }
-    }
-}
-
-impl Drop for ActivityLock {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = ReleaseMutex(self.handle);
-            let _ = CloseHandle(self.handle);
-        }
-    }
 }
 
 #[cfg(debug_assertions)]
@@ -273,18 +241,18 @@ pub enum StoreUpdateOperation {
 }
 
 impl StoreUpdateOperation {
-    pub fn cancel(&self) {
+    pub fn cancel(&self) -> Result<(), String> {
         match self {
-            Self::Real(operation) => {
-                if let Err(error) = operation.Cancel() {
-                    debug_log!(
-                        "Store update cancel failed: HRESULT 0x{:08X}",
-                        error.code().0 as u32
-                    );
-                }
-            }
+            Self::Real(operation) => operation.Cancel().map_err(|error| {
+                let message = format!("HRESULT 0x{:08X}", error.code().0 as u32);
+                debug_log!("Store update cancel failed: {message}");
+                message
+            }),
             #[cfg(debug_assertions)]
-            Self::Simulated(cancel) => cancel.store(true, Ordering::SeqCst),
+            Self::Simulated(cancel) => {
+                cancel.store(true, Ordering::SeqCst);
+                Ok(())
+            }
         }
     }
 

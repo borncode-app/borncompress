@@ -18,6 +18,12 @@ use std::time::Duration;
 
 #[cfg(not(feature = "store"))]
 use borncompress_core::UPDATE_FAILED_ARG;
+#[cfg(feature = "store")]
+use borncompress_core::{
+    ActivityLock, ActivityLockError, StoreFlowEvent, StoreFlowPhase, StoreUpdateFailure,
+    StoreUpdateFinish, StoreUpdateProgress, clear_store_update_version, may_start_job, store_flow,
+    store_update_version_changed, take_store_update_version,
+};
 use borncompress_core::{
     CancelFlag, CoreError, EncodeJob, EncodeOptions, MAX_WARN_DURATION_SECONDS, RunOutcome,
     TrimRange, TrimVolume, UPDATE_REPO, UPDATED_ARG, copy_or_remux, default_output_path,
@@ -25,12 +31,6 @@ use borncompress_core::{
     free_output_path, get_video_duration, load_default_output_dir, load_save_beside_video,
     load_trim_volume, may_start_update, remember_output_dir, remember_save_beside_video,
     remember_trim_volume, remove_partial_output, same_file_path, should_copy_source,
-};
-#[cfg(feature = "store")]
-use borncompress_core::{
-    StoreFlowEvent, StoreFlowPhase, StoreUpdateFailure, StoreUpdateFinish, StoreUpdateProgress,
-    clear_store_update_version, load_store_update_version, may_start_job, store_flow,
-    store_update_version_changed,
 };
 #[cfg(not(feature = "store"))]
 use borncompress_core::{
@@ -49,6 +49,10 @@ use trim::{DragTarget, Handle, MIN_TRIM_SPAN, Metrics, TrimState};
 
 const APP_NAME: &str = "BornCompress";
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+#[cfg(feature = "store")]
+const BUSY_TITLE: &str = "BornCompress is busy";
+#[cfg(feature = "store")]
+const BUSY_MESSAGE: &str = "Try again when the other window finishes.";
 const VIDEO_EXTENSIONS: [&str; 15] = [
     "mp4", "mkv", "avi", "mov", "webm", "m4v", "wmv", "flv", "ts", "mts", "m2ts", "mpg", "mpeg",
     "3gp", "ogv",
@@ -137,7 +141,9 @@ enum UpdateState {
     #[cfg(not(feature = "store"))]
     Available(UpdateInfo),
     #[cfg(feature = "store")]
-    StoreAvailable,
+    StoreAvailable {
+        busy: bool,
+    },
     #[cfg(not(feature = "store"))]
     Downloading {
         percent: u32,
@@ -178,8 +184,8 @@ impl UiError {
     #[cfg(feature = "store")]
     fn busy() -> Self {
         Self {
-            title: "BornCompress is busy".to_string(),
-            message: "Try again when the other window finishes.".to_string(),
+            title: BUSY_TITLE.to_string(),
+            message: BUSY_MESSAGE.to_string(),
             details: String::new(),
         }
     }
@@ -321,6 +327,8 @@ enum Message {
     StoreUpdateFinished(StoreUpdateFinish),
     #[cfg(feature = "store")]
     CancelStoreUpdate,
+    #[cfg(feature = "store")]
+    DismissStoreBusy,
     DismissUpdate,
     DismissUpdated,
     #[cfg(not(feature = "store"))]
@@ -368,7 +376,9 @@ struct CompressApp {
     #[cfg(feature = "store")]
     store_check: Option<store_update::StoreCheck>,
     #[cfg(feature = "store")]
-    activity_lock: Option<store_update::ActivityLock>,
+    encode_lock: Option<ActivityLock>,
+    #[cfg(feature = "store")]
+    install_lock: Option<ActivityLock>,
     /// Reopened by a finished update.
     updated: bool,
     stars: Option<u64>,
@@ -387,13 +397,8 @@ impl Component for CompressApp {
         let stars: Option<u64> = None;
         #[cfg(feature = "store")]
         let updated = {
-            let restarted = input.update == Some(UpdateOutcome::Installed);
-            let previous = load_store_update_version();
-            let changed = store_update_version_changed(previous.as_deref(), APP_VERSION);
-            if restarted {
-                let _ = clear_store_update_version();
-            }
-            restarted && changed
+            let previous = take_store_update_version();
+            store_update_version_changed(previous.as_deref(), APP_VERSION)
         };
         #[cfg(not(feature = "store"))]
         let updated = input.update == Some(UpdateOutcome::Installed);
@@ -433,7 +438,9 @@ impl Component for CompressApp {
             #[cfg(feature = "store")]
             store_check: None,
             #[cfg(feature = "store")]
-            activity_lock: None,
+            encode_lock: None,
+            #[cfg(feature = "store")]
+            install_lock: None,
             updated,
             stars,
             drag_active: false,
@@ -563,10 +570,6 @@ impl Component for CompressApp {
             }
             Message::Compress => {
                 if matches!(self.screen, Screen::Idle) {
-                    #[cfg(feature = "store")]
-                    if !may_start_job(self.store_update_busy()) {
-                        return;
-                    }
                     self.begin_job(context.completion());
                 }
             }
@@ -597,47 +600,54 @@ impl Component for CompressApp {
             }
             Message::ConfirmClosed(result) => {
                 close_guard::disarm();
+                if !matches!(result, ContentDialogResult::Primary) {
+                    self.pending = None;
+                    return;
+                }
                 let Some(mut pending) = self.pending.take() else {
                     return;
                 };
-                if matches!(result, ContentDialogResult::Primary) {
-                    #[cfg(feature = "store")]
-                    {
-                        if !may_start_job(self.store_update_busy()) {
+                #[cfg(feature = "store")]
+                {
+                    if !may_start_job(self.store_update_busy()) {
+                        self.error = Some(UiError::busy());
+                        self.pending = Some(pending);
+                        self.rearm_confirm_close_guard(context);
+                        return;
+                    }
+                    let lock = match ActivityLock::try_shared() {
+                        Ok(lock) => Some(lock),
+                        Err(ActivityLockError::Busy) => {
+                            self.error = Some(UiError::busy());
+                            self.pending = Some(pending);
+                            self.rearm_confirm_close_guard(context);
                             return;
                         }
-                        let Some(lock) = store_update::ActivityLock::acquire() else {
-                            self.error = Some(UiError::busy());
-                            return;
-                        };
-                        self.activity_lock = Some(lock);
-                    }
-                    self.refresh_output();
-                    if let Some(output) = &self.output {
-                        pending.job.output = output.clone();
-                    }
-                    let cancel = CancelFlag::new();
-                    self.cancel_flag = Some(cancel.clone());
-                    self.error = None;
-                    self.screen = Screen::Working {
-                        output: pending.job.output.clone(),
-                        percent: None,
-                        cancelling: false,
+                        Err(ActivityLockError::Unavailable) => None,
                     };
-                    let completion = context.completion();
-                    self.worker = Some(thread::spawn(move || {
-                        run_encoding_worker(pending.job, cancel, completion);
-                    }));
+                    self.encode_lock = lock;
                 }
+                self.refresh_output();
+                if let Some(output) = &self.output {
+                    pending.job.output = output.clone();
+                }
+                let cancel = CancelFlag::new();
+                self.cancel_flag = Some(cancel.clone());
+                self.error = None;
+                self.screen = Screen::Working {
+                    output: pending.job.output.clone(),
+                    percent: None,
+                    cancelling: false,
+                };
+                let completion = context.completion();
+                self.worker = Some(thread::spawn(move || {
+                    run_encoding_worker(pending.job, cancel, completion);
+                }));
             }
             Message::Worker(event) => {
                 self.on_worker_event(event);
                 if self.pending.is_some() {
-                    let completion = context.completion();
-                    let _ = context.run_window(move |window| {
-                        close_guard::arm(window.as_raw(), completion);
-                        Message::WindowReady
-                    });
+                    self.rearm_confirm_close_guard(context);
                 }
             }
             Message::OpenVideo => {
@@ -883,11 +893,11 @@ impl Component for CompressApp {
                 match result {
                     Ok(operation) => {
                         if phase != StoreFlowPhase::Installing {
-                            operation.cancel();
+                            let _ = operation.cancel();
                             return;
                         }
-                        if self.store_cancelling() {
-                            operation.cancel();
+                        if self.store_cancelling() && operation.cancel().is_err() {
+                            self.set_store_cancelling(false);
                         }
                         let terminal = operation.terminal_finish();
                         self.store_operation = Some(operation);
@@ -948,8 +958,16 @@ impl Component for CompressApp {
                     }
                     *cancelling = true;
                 }
-                if let Some(operation) = &self.store_operation {
-                    operation.cancel();
+                if let Some(operation) = &self.store_operation
+                    && operation.cancel().is_err()
+                {
+                    self.set_store_cancelling(false);
+                }
+            }
+            #[cfg(feature = "store")]
+            Message::DismissStoreBusy => {
+                if let Some(UpdateState::StoreAvailable { busy }) = &mut self.update {
+                    *busy = false;
                 }
             }
             Message::DismissUpdate => {
@@ -1021,7 +1039,7 @@ impl Component for CompressApp {
                     });
                 }
                 #[cfg(feature = "store")]
-                if matches!(self.update, Some(UpdateState::StoreAvailable)) {
+                if matches!(self.update, Some(UpdateState::StoreAvailable { .. })) {
                     let outcome = store_flow(
                         self.store_phase(),
                         StoreFlowEvent::InstallRequested,
@@ -1033,11 +1051,13 @@ impl Component for CompressApp {
                     let Some(pending) = self.store_update.clone() else {
                         return;
                     };
-                    let Some(lock) = store_update::ActivityLock::acquire() else {
-                        self.error = Some(UiError::busy());
+                    let Ok(lock) = ActivityLock::try_exclusive() else {
+                        if let Some(UpdateState::StoreAvailable { busy }) = &mut self.update {
+                            *busy = true;
+                        }
                         return;
                     };
-                    self.activity_lock = Some(lock);
+                    self.install_lock = Some(lock);
                     self.error = None;
                     self.updated = false;
                     self.store_operation = None;
@@ -1253,6 +1273,8 @@ impl CompressApp {
                 #[cfg(not(feature = "store"))]
                 Some(UpdateState::Downloading { .. }) => 108.0,
                 #[cfg(feature = "store")]
+                Some(UpdateState::StoreAvailable { busy: true }) => 184.0,
+                #[cfg(feature = "store")]
                 Some(UpdateState::StoreInstalling { .. }) => 108.0,
                 _ => 88.0,
             }
@@ -1320,11 +1342,15 @@ impl CompressApp {
             if !may_start_job(self.store_update_busy()) {
                 return;
             }
-            let Some(lock) = store_update::ActivityLock::acquire() else {
-                self.error = Some(UiError::busy());
-                return;
+            let lock = match ActivityLock::try_shared() {
+                Ok(lock) => Some(lock),
+                Err(ActivityLockError::Busy) => {
+                    self.error = Some(UiError::busy());
+                    return;
+                }
+                Err(ActivityLockError::Unavailable) => None,
             };
-            self.activity_lock = Some(lock);
+            self.encode_lock = lock;
         }
         let cancel = CancelFlag::new();
         let trim = self.trim;
@@ -1355,7 +1381,7 @@ impl CompressApp {
                 if matches!(self.screen, Screen::Working { .. }) {
                     #[cfg(feature = "store")]
                     {
-                        self.activity_lock = None;
+                        self.encode_lock = None;
                     }
                     self.pending = Some(Pending { job });
                     self.cancel_flag = None;
@@ -1365,7 +1391,7 @@ impl CompressApp {
             WorkerEvent::Done { output, size_mb } => {
                 #[cfg(feature = "store")]
                 {
-                    self.activity_lock = None;
+                    self.encode_lock = None;
                 }
                 self.cancel_flag = None;
                 self.pending = None;
@@ -1375,7 +1401,7 @@ impl CompressApp {
             WorkerEvent::Cancelled => {
                 #[cfg(feature = "store")]
                 {
-                    self.activity_lock = None;
+                    self.encode_lock = None;
                 }
                 self.cancel_flag = None;
                 self.screen = Screen::Idle;
@@ -1383,7 +1409,7 @@ impl CompressApp {
             WorkerEvent::Failed { kind, details } => {
                 #[cfg(feature = "store")]
                 {
-                    self.activity_lock = None;
+                    self.encode_lock = None;
                 }
                 self.cancel_flag = None;
                 self.screen = Screen::Idle;
@@ -1405,7 +1431,7 @@ impl CompressApp {
     #[cfg(feature = "store")]
     fn store_phase(&self) -> StoreFlowPhase {
         match self.update.as_ref() {
-            Some(UpdateState::StoreAvailable) => StoreFlowPhase::Available,
+            Some(UpdateState::StoreAvailable { .. }) => StoreFlowPhase::Available,
             Some(UpdateState::StoreInstalling { .. }) => StoreFlowPhase::Installing,
             Some(UpdateState::Failed(_)) => StoreFlowPhase::Failed,
             None => StoreFlowPhase::None,
@@ -1424,11 +1450,26 @@ impl CompressApp {
     }
 
     #[cfg(feature = "store")]
+    fn set_store_cancelling(&mut self, value: bool) {
+        if let Some(UpdateState::StoreInstalling { cancelling, .. }) = &mut self.update {
+            *cancelling = value;
+        }
+    }
+
+    fn rearm_confirm_close_guard(&self, context: &ComponentContext<Self>) {
+        let completion = context.completion();
+        let _ = context.run_window(move |window| {
+            close_guard::arm(window.as_raw(), completion);
+            Message::WindowReady
+        });
+    }
+
+    #[cfg(feature = "store")]
     fn store_update_found(&mut self, update: store_update::StoreUpdate) {
         let outcome = store_flow(self.store_phase(), StoreFlowEvent::Found, self.working());
         if outcome.accepted {
             self.store_update = Some(update);
-            self.update = Some(UpdateState::StoreAvailable);
+            self.update = Some(UpdateState::StoreAvailable { busy: false });
         }
     }
 
@@ -1436,12 +1477,9 @@ impl CompressApp {
     fn store_fail(&mut self, finish: StoreUpdateFinish) {
         self.store_update = None;
         self.store_operation = None;
+        self.install_lock = None;
         store_update::unregister_restart();
         let _ = clear_store_update_version();
-        // A compression that is still running keeps its lock until the worker ends.
-        if !self.working() {
-            self.activity_lock = None;
-        }
         self.update = Some(UpdateState::Failed(UpdateFailure::store_finish(finish)));
     }
 
@@ -1459,9 +1497,9 @@ impl CompressApp {
                 }
                 self.store_operation = None;
                 self.store_update = None;
+                self.install_lock = None;
                 self.update = None;
                 if outcome.close_window {
-                    self.activity_lock = None;
                     let _ = context.close_window();
                 }
             }
@@ -1471,13 +1509,11 @@ impl CompressApp {
                 if !outcome.accepted {
                     return;
                 }
-                if !working {
-                    self.activity_lock = None;
-                }
+                self.install_lock = None;
                 self.store_operation = None;
                 store_update::unregister_restart();
                 let _ = clear_store_update_version();
-                self.update = Some(UpdateState::StoreAvailable);
+                self.update = Some(UpdateState::StoreAvailable { busy: false });
             }
             finish @ StoreUpdateFinish::Failed { .. } => {
                 let outcome =
@@ -1669,11 +1705,31 @@ impl CompressApp {
                 context,
             )),
             #[cfg(feature = "store")]
-            UpdateState::StoreAvailable => Some(update_available_banner(
-                "Update available".to_string(),
-                !self.working(),
-                context,
-            )),
+            UpdateState::StoreAvailable { busy } => {
+                let banner = update_available_banner(
+                    "Update available".to_string(),
+                    !self.working(),
+                    context,
+                );
+                if !*busy {
+                    Some(banner)
+                } else {
+                    let error: View = InfoBar::new()
+                        .is_open(true)
+                        .severity(InfoBarSeverity::Error)
+                        .title(BUSY_TITLE)
+                        .message(BUSY_MESSAGE)
+                        .is_closable(true)
+                        .on_closed(context.callback(|()| Message::DismissStoreBusy))
+                        .into();
+                    Some(
+                        StackPanel::new()
+                            .spacing(8.0)
+                            .children((banner, error))
+                            .into(),
+                    )
+                }
+            }
             #[cfg(not(feature = "store"))]
             UpdateState::Downloading { percent } => {
                 let label = TextBlock::new()
