@@ -122,9 +122,10 @@
   <section class="step" id="step-0">
     <h2><span class="n">0</span>ก่อนเริ่ม</h2>
     <ul>
-      <li>Push แท็กเวอร์ชันใหม่ตามปกติ แล้วรอ Release workflow ทำงานจบ</li>
-      <li><code>store_submit</code> จะขึ้นสีแดง และ <code>publish</code> จะถูกข้าม (skipped) เป็นเรื่องปกติ</li>
-      <li>เปิด run นั้นใน GitHub Actions แล้วดาวน์โหลดจาก Artifacts 4 ไฟล์: <code>store-msix</code>, <code>release-msi</code>, <code>release-latest-json</code>, <code>lean-ffmpeg-source</code></li>
+      <li>ใช้หน้านี้เมื่อ <code>store_submit</code> ล้มเหลวเท่านั้น ปกติ workflow ส่ง Store ให้อัตโนมัติ</li>
+      <li>Push แท็กเวอร์ชันใหม่ แล้วรอ Release workflow ทำงานจบ</li>
+      <li>ถ้า <code>store_submit</code> ขึ้นสีแดง <code>publish</code> จะถูกข้าม (skipped)</li>
+      <li>เปิด run นั้นใน GitHub Actions แล้วดาวน์โหลดจาก Artifacts 4 ไฟล์: <code>store-msix</code>, <code>release-msi</code>, <code>release-latest-json</code>, <code>corresponding-source</code></li>
       <li>แตกไฟล์ (unzip) แต่ละอัน จะได้:
         <ul>
           <li><code>BornCompress-&lt;version&gt;-x64.msix</code> สำหรับอัปโหลดขึ้น Store</li>

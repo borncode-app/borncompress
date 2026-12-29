@@ -5,6 +5,18 @@
 
 ---
 
+## 2026-12-30: Commit lean ffmpeg.exe and pin release source
+
+- **Decision**: Commit the exact lean GPL v2+ `ffmpeg.exe` shipped in v1.6.1 (`19,942,912` bytes, SHA-256 `02ddaf7e5a589457275b546622d64f365b7f31607e762b08df86daf71b03cf2a`) at the repo root, stop ignoring only that root binary (other copies and `dist/`/`build/` stay ignored), and mark it `binary` in `.gitattributes`. `tools/lean-ffmpeg/ffmpeg-pin.txt` pins `FFMPEG_SHA256`, `SOURCE_SHA256` (`79878a8e3660f7a947de3d56ed5ebb56d0b4ae00a3cd999de2525ab5a34190d6`) and the public `v1.6.1` release asset URL (`BornCompress-FFmpeg-source.zip`, `124,437,919` bytes). `release.yml` no longer has a `lean_ffmpeg` job or reusable-workflow call: `build` verifies the committed binary against the pin, downloads and validates the pinned source asset before `store_submit`, smoke-tests the binary, uploads the source bundle as the `corresponding-source` artifact, and `publish` re-verifies that artifact against the pin before publishing. `.github/workflows/lean-ffmpeg.yml` is manual `workflow_dispatch` only. `scripts/check-release.ps1` hashes the committed/staged `ffmpeg.exe` git blob and rejects a mismatch with the pin. The manual workflow procedure is: run it on `main`, download both artifacts, publish `BornCompress-FFmpeg-source.zip` on an immutable non-`v*` release first, then commit the replacement `ffmpeg.exe`, updated pin and any regenerated notices together; new binaries never ship with old source bundles.
+- **Why**: Rebuilding FFmpeg on every release made the binary provenance depend on an expensive container build and could leave the tag's source bundle and binary out of step; committing the exact v1.6.1 binary with a pinned source asset makes releases deterministic and auditable. The staged-blob hash guard prevents a line-ending/filter change or a binary/pin mismatch from entering a commit or tag.
+- **Impact**: The repository grows by about 19 MB (`19,942,912` bytes) for each FFmpeg change because the binary is versioned; FFmpeg updates are manual and infrequent. The committed v1.6.1 binary came from GitHub Actions run `52593908442`; the new pin-based release workflow has local validation only until the next tag run. Docs updated in `docs/integrations/ffmpeg.md`, `docs/build/build-and-release.md`, `tools/lean-ffmpeg/THIRD-PARTY.md`, `.github/workflows/lean-ffmpeg.yml`, `docs/architecture/structure.md`, `docs/testing/testing-strategy.md`, `AGENTS.md`/`CLAUDE.md`, `.claude/rules/coding-style.md` and `README.md`.
+
+## 2026-12-30: Store submissions are automatic again (1.6.1)
+
+- **Decision**: Describe automated `store_submit` as the normal release path again and keep `docs/store-upload-guide/index.html` only as the fallback when `store_submit` fails. The v1.6.1 tag run `52593908442` completed `store_submit` automatically and its Store submission was accepted; `publish` then ran in the same workflow and published the GitHub release.
+- **Why**: The 2026-12-29 manual-Store rule was based on the HTTP 403 failure in the v1.6.0 run `52517487471`; v1.6.1's fully successful run proved Partner Center API access works, so the old statements were stale.
+- **Impact**: Corrected `docs/build/build-and-release.md`, `docs/store-upload-guide/index.html` (Thai fallback wording only), `docs/_index.md`, `docs/testing/testing-strategy.md`, `AGENTS.md`/`CLAUDE.md`; preserved the 2026-12-29 entry as history with a superseding note. No change to `scripts/publish-store.ps1`, Store-before-publish ordering or the one-time setup rules.
+
 ## 2026-12-30: Desktop and Store display name
 
 - **Decision**: Unreleased after 1.6.1, the MSI desktop shortcut and the Microsoft Store package manifest (`Properties/DisplayName` and `VisualElements/@DisplayName`) show **Born Compress**. The Start menu shortcut, app UI, logo, README, website, executable names, install folder, ARP product name, UpgradeCode, Store Identity and sparse MSI shell manifest stay **BornCompress**. The desktop shortcut moves to a new component KeyPath and component GUID so a major upgrade removes the old `BornCompress.lnk` and keeps `Born Compress.lnk`. The Store listing title is not changed automatically: it is a copied listing field, separate from the package `DisplayName`.
@@ -30,6 +42,8 @@
 - **Impact**: `native/crates/core/src/lib.rs`, `native/crates/gui/src/main.rs`, `native/crates/gui/src/store_update.rs`, `DESIGN.md`, `docs/features/entry-modes.md`, `docs/architecture/structure.md`, `docs/reference/ui-strings.md`, `docs/reference/constants.md`, core tests for record once/pending/stale/clear semantics. MSI behavior unchanged; real multi-window Store update timing still needs a signed Store release check.
 
 ## 2026-12-29: Store uploads are manual until Partner Center API access works (1.6.0)
+
+> Superseded 2026-12-30 by "Store submissions are automatic again (1.6.1)": tag run `52593908442` submitted v1.6.1 automatically and its Store submission was accepted; the guide is now fallback only.
 
 - **Decision**: Upload each new version to the Microsoft Store by hand in Partner Center, following `docs/store-upload-guide/index.html` (Thai, with screenshots). After the submission is in certification, publish the GitHub release from the workflow run's artifacts with `scripts\publish-release.ps1`.
 - **Why**: In tag run `52517487471` (`v1.6.0`) the `store_submit` job fails with HTTP 403, so `publish` is skipped; a release must still reach both channels.

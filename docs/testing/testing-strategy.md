@@ -216,10 +216,12 @@ Run `dist\BornCompress.exe` after `.\native\package.ps1`:
 `.github/workflows/release.yml` runs on every `v*` tag. A small `version` job checks the four
 Microsoft Store secrets are present (without printing values), checks the tag against
 `native/Cargo.toml` and requires `release-notes/<version>.md` to exist and be non-empty;
-`lean_ffmpeg` and `build` need it. The `lean_ffmpeg` job calls the reusable
-`.github/workflows/lean-ffmpeg.yml` to build the lean GPL v2+ `ffmpeg.exe` and
-corresponding-source bundle; the `build` job verifies both SHA-256 outputs and the source bundle,
-runs `cargo test --workspace --manifest-path native\Cargo.toml` and
+`build`, `store_submit` and `publish` need it. The `build` job checks out the repo, verifies the
+committed lean `ffmpeg.exe` against `FFMPEG_SHA256` in `tools/lean-ffmpeg/ffmpeg-pin.txt`, downloads
+the pinned corresponding-source asset URL, verifies its `SOURCE_SHA256` and runs
+`verify-source-bundle.ps1` before uploading it as the `corresponding-source` artifact (a download or
+verification failure stops before Store). It then runs `tools/lean-ffmpeg/smoke-test.ps1`,
+`cargo test --workspace --manifest-path native\Cargo.toml` and
 `cargo test --workspace --features store --manifest-path native\Cargo.toml`, stages the app, builds
 the MSI and the Store MSIX (`installer\build-store.ps1` + `test-store.ps1`), generates `latest.json`,
 attests the MSI and uploads the build artifacts. `test-store.ps1` also extracts the packaged
@@ -237,28 +239,34 @@ non-matching `CommitStarted` stops immediately. It stops on other pending versio
 uncommitted or failed submissions never skip even if a package matches (a person may delete an
 uncommitted or `CommitFailed` draft by hand in Partner Center after checking it; automation never
 deletes). It lets `msstore publish` run only after those checks and is not a hard duplicate
-guarantee against concurrent Partner Center actions. `publish` re-verifies the source bundle and
-MSI/latest.json consistency, reads `release-notes/<version>.md` as the release notes, then runs
-draft-first `scripts\publish-release.ps1` (which refuses published tags and verifies all three
-assets before and after publishing). Store certification continues after the workflow succeeds. GitHub Actions run `52409009121` passed the lean build, smoke
-test, artifact handoff, clean-build notice check, workspace tests and MSI build; the release
-`version`/secret gate (including the release-notes check), `--features store` tests/build, the
-packaged-exe string scan, `actions/attest`, the Store steps and publishing still need a real tag
-run, and no real Store submission from the workflow is claimed. Published `1.5.15` still contains
-the stock GPL v3 build; 1.6.0 is the first release using the lean build. For per-PR CI, add a workflow
-running the same commands on `windows-latest` with `dtolnay/rust-toolchain` pinned to a commit; GUI/MSI
-smoke tests need a Windows desktop session and stay manual.
+guarantee against concurrent Partner Center actions. `publish` downloads `corresponding-source`,
+re-verifies the source bundle against the pin and MSI/latest.json consistency, reads
+`release-notes/<version>.md` as the release notes, then runs draft-first
+`scripts\publish-release.ps1` (which refuses published tags and verifies all three assets before
+and after publishing). Store certification continues after the workflow succeeds.
+`scripts/check-release.ps1` also rejects a staged/committed `ffmpeg.exe` blob whose SHA-256 does
+not match the pin. GitHub Actions run `52409009121` passed the earlier lean build, smoke test,
+artifact handoff, clean-build notice check, workspace tests and MSI build. Tag run `52593908442`
+(`v1.6.1`) passed every job, including the first automatic Store submission (accepted on
+2026-12-29 UTC) and the GitHub publish, using the previous FFmpeg-rebuild workflow. The current
+pin-based release workflow has local validation only until the next tag run. Published `1.5.15`
+still contains the stock GPL v3 build; 1.6.0 was the first release using the lean build. For
+per-PR CI, add a workflow running the same commands on `windows-latest` with
+`dtolnay/rust-toolchain` pinned to a commit; GUI/MSI smoke tests need a Windows desktop session and
+stay manual.
 
-`.github/workflows/lean-ffmpeg.yml` is reusable (`workflow_call`, called by release) and manually
-dispatchable (`workflow_dispatch`). It builds the lean `ffmpeg.exe` and corresponding-source zip,
-runs `scan-notice-sources.py --check` and `make-notices.py` and fails if `installer/licenses` differs,
-and exposes `ffmpeg_sha256` and `source_sha256` outputs; both artifact uploads use `overwrite: true`.
-It runs `tools/lean-ffmpeg/smoke-test.ps1` on `windows-latest`. Its CI smoke step passes only
-`-Ffmpeg`, so 10-bit HEVC, VP9, AV1 (default decoder and `libdav1d`) and MPEG-4/MP3 sample coverage
-only runs when stock FFmpeg is available (`-StockFfmpeg`), and the full multi-second NVENC encode
-only runs when an NVIDIA GPU is available (otherwise a recognized missing-driver/GPU probe skips it).
-The corrupted-sample check requires the uncorrupted original to decode cleanly first and the
-corrupted copy to fail as a decode error.
+`.github/workflows/lean-ffmpeg.yml` is manual only (`workflow_dispatch`; no `workflow_call`,
+outputs or release dependency). It builds the lean `ffmpeg.exe` and corresponding-source zip, runs
+`scan-notice-sources.py --check` and `make-notices.py` and fails if `installer/licenses` differs,
+and uploads both artifacts with `overwrite: true`. It is run only when changing FFmpeg; see
+`docs/integrations/ffmpeg.md` for the publish-source-before-binary procedure. Its Windows test job
+runs `tools/lean-ffmpeg/smoke-test.ps1` on `windows-latest`, and the release `build` job runs the
+same smoke test on the committed binary. The CI smoke step passes only `-Ffmpeg`, so 10-bit HEVC,
+VP9, AV1 (default decoder and `libdav1d`) and MPEG-4/MP3 sample coverage only runs when stock FFmpeg
+is available (`-StockFfmpeg`), and the full multi-second NVENC encode only runs when an NVIDIA GPU
+is available (otherwise a recognized missing-driver/GPU probe skips it). The corrupted-sample check
+requires the uncorrupted original to decode cleanly first and the corrupted copy to fail as a
+decode error.
 
 ---
 
