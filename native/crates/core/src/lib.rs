@@ -35,7 +35,7 @@ pub const COPY_MAX_BYTES: u64 = MAX_OUTPUT_BYTES;
 const LARGE_FRAME_PIXELS: u64 = 1920 * 1080;
 const LARGE_X264_DECODER_THREADS: &str = "8";
 const LARGE_X264_ENCODER_THREADS: &str = "12";
-const LARGE_X264_LOOKAHEAD: &str = "8";
+const LARGE_X264_LOOKAHEAD: &str = "15";
 /// FFmpeg's automatic decoder thread cap (`MAX_AUTO_THREADS`).
 const FFMPEG_MAX_AUTO_THREADS: usize = 16;
 
@@ -1577,7 +1577,7 @@ mod tests {
             .iter()
             .position(|arg| arg == "-rc-lookahead")
             .unwrap();
-        assert_eq!(command[lookahead + 1], "8");
+        assert_eq!(command[lookahead + 1], "15");
         assert!(lookahead > input);
         let preset = command.iter().position(|arg| arg == "-preset").unwrap();
         assert_eq!(command[preset + 1], "faster");
@@ -1639,6 +1639,8 @@ mod tests {
         let low = command(Some(4));
         assert!(!low.contains(&"-threads".to_string()));
         assert!(low.contains(&"-rc-lookahead".to_string()));
+        let low_lookahead = low.iter().position(|arg| arg == "-rc-lookahead").unwrap();
+        assert_eq!(low[low_lookahead + 1], "15");
         let unknown = command(None);
         assert!(!unknown.contains(&"-threads".to_string()));
         assert!(unknown.contains(&"-rc-lookahead".to_string()));

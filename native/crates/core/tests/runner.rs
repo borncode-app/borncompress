@@ -252,7 +252,7 @@ fn oversized_nvenc_output_is_retried_with_x264() {
     assert_eq!(x264[threads[1] + 1], "12");
     assert!(threads[1] > input_index);
     let lookahead = x264.iter().position(|arg| arg == "-rc-lookahead").unwrap();
-    assert_eq!(x264[lookahead + 1], "8");
+    assert_eq!(x264[lookahead + 1], "15");
     assert!(lookahead > input_index);
 }
 

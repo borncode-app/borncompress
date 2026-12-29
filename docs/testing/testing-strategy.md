@@ -99,7 +99,7 @@ Behaviour comes from the input file content (parallel-safe, no env vars):
 | Discovery / encoder | `finds_ffmpeg_beside_executable`, `encoder_override_skips_detection`, `nvenc_probe_success_selects_nvenc` |
 | Copy/remux/cleanup | `copy_threshold_and_mp4_copy` (19 MB limit), `failed_remux_removes_partial_output`, `remove_partial_handles_missing_and_existing_files`, `remux_uses_fake_ffmpeg_and_cleans_up_on_failure` |
 | Runner | `run_ffmpeg_reports_progress_and_output_size`, `run_ffmpeg_cancel_kills_child_and_removes_partial`, `run_ffmpeg_failure_removes_partial_and_keeps_details` |
-| 19 MB limit | `normal_nvenc_overshoot_fits_without_a_retry`, `oversized_nvenc_output_is_retried_with_x264` (4K: NVENC has no thread/lookahead limits, x264 retry has decoder 8, encoder 12, lookahead 8), `oversized_x264_output_is_retried_at_a_lower_bitrate`, `output_that_cannot_fit_fails_and_is_removed` |
+| 19 MB limit | `normal_nvenc_overshoot_fits_without_a_retry`, `oversized_nvenc_output_is_retried_with_x264` (4K: NVENC has no thread/lookahead limits, x264 retry has decoder 8, encoder 12, lookahead 15), `oversized_x264_output_is_retried_at_a_lower_bitrate`, `output_that_cannot_fit_fails_and_is_removed` |
 | Frame extraction | `extract_frame_writes_preview_and_reports_failures` |
 | Trim geometry / video fit | `timeline_round_trips_and_clamps`, `timeline_survives_missing_size_and_duration`, `snap_matches_displayed_tenths_and_keeps_exact_end`, `fit_letterboxes_and_pillarboxes` |
 | Update (GitHub) | `parses_and_compares_versions`, `parses_manifest_and_rejects_incomplete`, `update_check_reads_release_and_manifest`, `download_verifies_checksum_and_reports_progress`, `restart_codes_count_as_installed` |

@@ -48,7 +48,7 @@ size, quality, or prompts for both the GUI and the CLI.
 | `LARGE_FRAME_PIXELS` | 1920×1080 | x264 memory caps apply above this pixel count |
 | `LARGE_X264_DECODER_THREADS` | `"8"` | Lowering cap for FFmpeg decoder threads above 1080p, used only when automatic threads > 8 |
 | `LARGE_X264_ENCODER_THREADS` | `"12"` | Lowering cap for x264 threads above 1080p, used only when automatic threads > 12 |
-| `LARGE_X264_LOOKAHEAD` | `"8"` | Always applied x264 `-rc-lookahead` cap for large x264 |
+| `LARGE_X264_LOOKAHEAD` | `"15"` | Always applied x264 `-rc-lookahead` cap for large x264 |
 | `FFMPEG_MAX_AUTO_THREADS` | `16` | FFmpeg 9.1 automatic frame/slice decoder thread limit |
 
 `default_output_path(input)` names the default output `{stem}_compressed_19mb.mp4` next to the input.
@@ -117,14 +117,14 @@ to 10 s uses the 10 s row (~14,200 kbps video).
 | `-b:a` | `128k` | Audio bitrate | `64k`, `256k` |
 | `-threads` (large x264 decoder) | `8` before `-i` | Lowers FFmpeg automatic decoder threads only when they exceed 8 | — |
 | `-threads` (large x264 encoder) | `12` after `-b:v` | Lowers x264 automatic threads only when they exceed 12 | — |
-| `-rc-lookahead` (large x264) | `8` | Always applied above 1080p; preset `faster` default is 20 | — |
+| `-rc-lookahead` (large x264) | `15` | Always applied above 1080p; preset `faster` default is 20 | — |
 | `-y` | flag | Overwrite output silently | — |
 
 ### Large x264 memory caps
 
 `EncodeOptions::resolution` (from `get_video_info`) and `EncodeOptions::cpus` (from
 `std::thread::available_parallelism()`) select the caps only when x264 is used and
-`width × height > 1920 × 1080`. `-rc-lookahead 8` is always added. `-threads 8` before `-i` is added
+`width × height > 1920 × 1080`. `-rc-lookahead 15` is always added. `-threads 8` before `-i` is added
 only when FFmpeg's automatic decoder threads exceed 8 (frame: `min(cpus + 1, 16)`; slice:
 `min(min(cpus, ceil(height / 16)) + 1, 16)`), and `-threads 12` after `-b:v` only when x264's
 automatic threads exceed 12 (`min(cpus * 3 / 2, max(1, ceil(height / 16) / 2))` with integer
@@ -132,20 +132,21 @@ division, frame threads, not sliced). When the CPU count is unknown both thread 
 The caps therefore never raise threads on small CPUs; 1080p and NVENC commands are byte-identical
 to before.
 
-The earlier 4-second synthetic measurements below also used a 12-CPU host where both caps applied;
-the review measurements (60 s realistic low-bitrate quality and per-CPU-count memory) are below and
-detailed in [[decisions]].
+The earlier 4-second synthetic measurements below also used a 12-CPU host and the rejected lookahead
+8; the review measurements with the chosen lookahead 15 (60 s realistic low-bitrate quality and
+per-CPU-count memory) are below and detailed in [[decisions]].
 
 Measured with the shipped FFmpeg 9.1 on 4-second 3840×2160 clips (peak job commit, wall time, VMAF):
 
-| Clip | Baseline | Large x264 | Result |
-|------|----------|------------|--------|
+| Clip | Baseline | Large x264 (lookahead 8, rejected) | Result |
+|------|----------|------------------------------------|--------|
 | 4K30 H.264 | 3276.5–3278.8 MB, 3.24–3.60 s, VMAF 96.94 | 2180.7–2182.9 MB, final runs 3.20–3.45 s, VMAF 96.79 | −33.4% memory, −0.15 VMAF |
 | 4K60 H.264 | 3276.3–3279.0 MB, 5.83–6.40 s, VMAF 92.67 | 2180.5–2182.7 MB, final runs 6.22–6.40 s, VMAF 92.71 | −33.4% memory, +0.03 VMAF |
 | 4K30 HEVC 10-bit | 3571.7 MB, 4.51 s, VMAF 95.90 | 2391.5–2391.7 MB, 4.93–4.99 s, VMAF 95.84 | −33.0% memory, −0.06 VMAF |
 
 Under a 2500 MiB Job Object memory limit the baseline command failed to allocate (`exit -542398533`)
-for both H.264 and HEVC, while the capped command completed (peak 2182.6 MB and 2391.7 MB).
+for both H.264 and HEVC, while the earlier lookahead 8 capped command completed (peak 2182.6 MB and
+2391.7 MB).
 
 ### Review measurements (2026-12-30)
 
@@ -158,28 +159,30 @@ mono AAC 128k, 561,305,054 bytes). At the exact 60 s app bitrate 2261k (all firs
 | Encode | Lookahead | VMAF mean | VMAF p1 | VMAF min | Bytes | Time (s) | Peak commit (MB) |
 |--------|-----------|-----------|---------|----------|-------|----------|------------------|
 | Old (no large-x264 flags) | 20 (preset default) | 69.974 | 31.234 | 27.650 | 21,593,090 | 63.42 | 3324.9 |
-| New | 8 | 69.026 | 27.342 | 24.219 | 21,777,762 | 70.49 | 2246.5 |
-| New | 10 | 69.378 | 28.483 | 25.388 | 21,695,694 | 66.79 | 2299.1 |
-| New | 15 | 69.914 | 30.186 | 26.963 | 21,579,674 | 52.95 | 2424.7 |
+| New (lookahead 8, rejected) | 8 | 69.026 | 27.342 | 24.219 | 21,777,762 | 70.49 | 2246.5 |
+| New (lookahead 10, rejected) | 10 | 69.378 | 28.483 | 25.388 | 21,695,694 | 66.79 | 2299.1 |
+| New (lookahead 15, chosen) | 15 | 69.914 | 30.186 | 26.963 | 21,579,674 | 52.95 | 2424.7 |
 
-Lookahead 8 drops mean VMAF by 0.948 (>0.5); 10 drops 0.596; 15 drops 0.060 and still lowers peak
-commit 27.1% vs old. Recommendation if the >0.5 VMAF drop matters: lookahead 15; the implementation
-keeps lookahead 8 as specified.
+Lookahead 8 (rejected) drops mean VMAF by 0.948 (>0.5); 10 (rejected) drops 0.596; 15 (chosen)
+drops 0.060 and lowers peak commit 27.1% vs old. Lookahead 15 was chosen; 8 and 10 remain only as
+rejected comparison rows.
 
-Per-CPU memory on a 2 s 3840×2160 30 fps H.264 clip (`-b:v 35712k`), Job Object affinity and memory
-limit, one run at a time:
+Per-CPU memory on a 2 s 3840×2160 30 fps H.264 clip (`-b:v 35712k`, recreated equivalent source at
+75.99 Mbps total), Job Object affinity and memory limit, one run at a time:
 
 | Logical CPUs | Old peak MB (time s) | New peak MB (time s) | New added flags | Peak change |
 |--------------|----------------------|----------------------|-----------------|-------------|
-| 2 | 1381.7 (7.92) | 1079.8 (6.33) | `-rc-lookahead 8` | -21.9% |
-| 4 | 1742.8 (4.00) | 1439.6 (4.19) | `-rc-lookahead 8` | -17.4% |
-| 6 | 2126.3 (2.56) | 1823.2 (2.56) | `-rc-lookahead 8` | -14.3% |
-| 8 | 2508.7 (2.79) | 2180.8 (2.43) | `-threads 8` (decoder), `-rc-lookahead 8` | -13.1% |
-| 12 | skipped* | 2181.2 (1.87) | `-threads 8` (decoder), `-threads 12` (encoder), `-rc-lookahead 8` | not measured* |
+| 2 | 1427.4 (7.05) | 1302.0 (6.91) | `-rc-lookahead 15` | -8.8% |
+| 4 | 1781.5 (4.44) | 1656.4 (4.28) | `-rc-lookahead 15` | -7.0% |
+| 6 | 2159.5 (2.83) | 2032.5 (2.72) | `-rc-lookahead 15` | -5.9% |
+| 8 | 2533.0 (2.43) | 2381.6 (2.51) | `-threads 8` (decoder), `-rc-lookahead 15` | -6.0% |
+| 12 | skipped* | 2381.7 (2.22) | `-threads 8` (decoder), `-threads 12` (encoder), `-rc-lookahead 15` | not measured* |
 
-\* Old 12-CPU run was skipped after free commit stayed below the 3400 MiB safe threshold; the earlier
-4 s 12-CPU baseline was 3276.5-3278.8 MB vs new 2181.2 MB. New peak was lower than old at every
-measured old/new pair (2/4/6/8).
+\* Old 12-CPU run was skipped after free commit stayed below the 3500 MiB safe threshold; the earlier
+4 s 12-CPU baseline was 3276.5-3278.8 MB vs new 2381.7 MB. New peak was lower than old at every
+measured old/new pair (2/4/6/8), and wall time stayed within 3.3% of old. Under a 2500 MiB Job
+Object memory limit at 12 CPUs the old command failed to allocate (`exit -542398533`, peak 2501.0 MB
+in 0.76 s) while the lookahead-15 command completed (peak 2382.0 MB in 2.43 s).
 
 ### Known limitation: NVENC overshoot on long low-bitrate clips
 

@@ -87,7 +87,7 @@ native/
   `ffmpeg -hide_banner -i` probe (only input-section `Stream #` video lines, skipping
   `(attached pic)`, scored by pixel count plus the 5,000,000 default-disposition bonus like FFmpeg
   9.1 `map_auto_video`); GUI and CLI pass `resolution` and `available_cpus()` in `EncodeOptions`,
-  and `build_ffmpeg_command` adds `-rc-lookahead 8` always plus `-threads 8`/`-threads 12` only
+  and `build_ffmpeg_command` adds `-rc-lookahead 15` always plus `-threads 8`/`-threads 12` only
   when FFmpeg/x264 automatic thread counts are higher for x264 above 1920×1080 (unknown CPU count
   omits both thread flags; 1080p and NVENC commands unchanged).
 - **Trim**: `OpenTrim` spawns `trim_prepare_worker` (probe, then `Player::open`). `Player` runs

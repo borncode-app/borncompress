@@ -74,15 +74,18 @@ stderr is used as the error detail if no duration is found.
 
 ```text
 ffmpeg -y [-ss START] [-threads 8] -i <input> [-t DURATION]
-  -c:v libx264 -preset faster -b:v <video_kbps>k [-threads 12] -rc-lookahead 8
+  -c:v libx264 -preset faster -b:v <video_kbps>k [-threads 12] -rc-lookahead 15
   -fps_mode passthrough -pix_fmt yuv420p
   -c:a aac -b:a 128k
   <output>
 ```
 
-When the probed video is larger than 1920×1080 and x264 is used, `-rc-lookahead 8` is always added
-(preset `faster` defaults to lookahead 20). The thread caps only ever lower FFmpeg/x264 automatic
-values, using the CPU count from `std::thread::available_parallelism()` (omitted when unknown):
+When the probed video is larger than 1920×1080 and x264 is used, `-rc-lookahead 15` is always added
+(preset `faster` defaults to lookahead 20). Lookahead 15 was chosen from the 60 s 4K test: mean VMAF
+drop 0.06 vs old (lookahead 8: 0.95) at 2424.7 MB peak commit vs 3324.9 MB old (-27%); lookahead 8
+and 10 are kept only as rejected comparison rows in [[docs/reference/constants]]. The thread caps
+only ever lower FFmpeg/x264 automatic values, using the CPU count from
+`std::thread::available_parallelism()` (omitted when unknown):
 `-threads 8` before `-i` only when FFmpeg's automatic decoder threads are above 8, and `-threads 12`
 after `-b:v` only when x264's automatic threads are above 12. FFmpeg 9.1 uses
 `min(cpus + 1, 16)` for frame decoding and `min(min(cpus, ceil(height / 16)) + 1, 16)` for slice

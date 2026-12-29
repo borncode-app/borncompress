@@ -18,7 +18,7 @@ the window stops FFmpeg and removes the unfinished output.
 - Hard output limit: 19 MB (`MAX_OUTPUT_BYTES`), under Discord's 20 MB free limit; bitrate target 17.5; output named `{stem}_compressed_19mb.mp4` (the GUI adds `_2`, `_3` when it exists; the CLI replaces it)
 - Single-pass encode; trimming happens in the same pass (`-ss` before `-i`, `-t` after `-i`)
 - Encoder: NVENC p1 when available, x264 `faster` fallback; `-pix_fmt yuv420p` converts 10-bit/HDR sources to 8-bit H.264
-- Large x264 (probed input above 1920×1080): `-rc-lookahead 8` always, plus `-threads 8` before `-i` and/or `-threads 12` after `-b:v` only when they lower FFmpeg/x264 automatic thread counts for the available CPUs; 1080p and NVENC commands are unchanged
+- Large x264 (probed input above 1920×1080): `-rc-lookahead 15` always, plus `-threads 8` before `-i` and/or `-threads 12` after `-b:v` only when they lower FFmpeg/x264 automatic thread counts for the available CPUs; 1080p and NVENC commands are unchanged
 - Inputs ≤ 19 MB (`COPY_MAX_BYTES = 19_000_000`) and **no trim**: copy/remux once FFmpeg can read the duration (corrupt files report an error); a trimmed clip is always encoded
 - H.264 video + AAC audio (128 kbps) in MP4
 - `-fps_mode passthrough` for the source frame timing
@@ -119,7 +119,7 @@ clip duration.
   larger. Progress restarts at 0 on a retry. If no attempt fits, the output is removed and the run fails.
 - `run_ffmpeg` spawns FFmpeg hidden (`CREATE_NO_WINDOW`), stdout null, stderr piped.
 - Trimmed commands: `-ss <start>` before `-i`, `-t <duration>` right after the input file.
-- Large x264 commands (input above 1920×1080): `-rc-lookahead 8` always; `-threads 8` before `-i`
+- Large x264 commands (input above 1920×1080): `-rc-lookahead 15` always; `-threads 8` before `-i`
   only if automatic decoder threads exceed 8 and `-threads 12` after `-b:v` only if automatic x264
   threads exceed 12 (omitted when CPU count is unknown); at or below 1080p and all NVENC commands
   are unchanged.
